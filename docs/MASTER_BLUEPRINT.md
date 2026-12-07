@@ -1,0 +1,47 @@
+# Linvest master blueprint
+
+This is the canonical architectural decision register from M05-A onward. The [evidence contract](05_Evidence_Model.md) specifies record semantics, bundle layout, verification and replay. The [project status](../PROJECT_STATUS.md) owns milestone state, release gates and outstanding work. Amendments must name the earlier decision, its replacement, rationale and compatibility consequences.
+
+## Product and boundaries
+
+Linvest is a Python, CLI-first framework for passive Linux compromise assessment. An investigator chooses a collection scope. The coordinator records what workers could observe, seals the capture, and allows analysis to run on a separate trusted system. Deterministic processing follows the path raw bytes → parsed records → normalized entities and observables → relationships → rule evaluations → evidence-linked findings → reports. Findings and coverage are sufficient inputs to an optional narrative adapter. Human investigators own verification of hypotheses and decisions about remediation.
+
+Live reads have side effects such as cache activity, audit events and resource use. Prefer narrow reads of local kernel interfaces and selected files. Scope utility fallbacks by trusted configuration, fixed argument vectors, controlled environment, deadlines and output limits. The target may falsify every observation, including the time and the result of a direct kernel query. Record visibility, limitations and source provenance. Keep acquisition, operational telemetry, derived analysis, and exports under distinct access and lifecycle controls.
+
+## Decision register
+
+| ID | Accepted at M05-A | Consequence |
+|---|---|---|
+| D01 | The coordinator owns versioned bundle persistence. Workers hand off bounded byte streams and acquisition metadata. | Checkpoint during acquisition. Parsers, rules, reporters and AI receive read-only access appropriate to their stage. |
+| D02 | Bound acquisition and storage. | Enforce time, bytes, records, queue and run limits under coordinator control. Retain credible partial observations with explicit reasons. |
+| D03 | Supervise live collectors in worker processes. Default to one active worker. | Bound initialization, acquisition and teardown. The parent owns cancellation, descendant cleanup and status. Forced termination can bypass worker teardown. Concurrency may expand under the same safety and dependency contracts. Processes provide fault containment. A same-user worker can still use its OS privileges, and a compromised kernel controls both processes. |
+| D04 | Track execution status and evidence coverage independently, with stable reason codes. | Preserve requested scope, observed scope, gaps, and legitimate empty observations through evaluation and reporting. |
+| D05 | Required dependencies determine eligibility before volatility or priority. Acquire raw sources independently when possible. | Reject cycles, ambiguous providers and unresolved required dependencies at planning time or explicitly skip an unavailable prerequisite. Choose ready workers by volatility, priority then collector ID. Optional dependency failure leaves independent work eligible. Correlation owns attribution. |
+| D06 | Hash the exact accepted bytes of each artifact with SHA-256. Maintain distinct acquisition identities. | A verified digest demonstrates consistency with the supplied manifest. Authenticity requires an independently trusted reference. Even a trusted signature on a manifest cannot establish truthfulness of the host observation. |
+| D07 | Verify offline and replay deterministically. | Bind derived output to one exact source manifest and versioned processing inputs. A new live collection creates a new capture. AI text is outside the reproducibility boundary. |
+| D08 | Ship a bundled MVP collector registry. | Retain manifest metadata, lifecycle interfaces and versions. Limit execution to shipped, explicitly selected collectors. Defer third-party discovery pending a trust and confinement model. |
+| D09 | AI is optional, downstream and findings-first. | Supply minimized approved finding fields, evidence IDs and coverage. Treat every string as data, including artifact-derived instructions. Give AI no tools, execution path, raw-store handle or write access to evidence or findings. Validate citations and escape narrative output. On failure emit the deterministic report. External disclosure needs case-specific authorization covering provider, destination and payload. |
+| D10 | Operate with least privilege and no implicit elevation. | Run as invoked. Record actual access failures, visibility scope and limitations. Avoid modifying the host to gain visibility. Keep sensitive sources such as full environments, private keys and password hashes outside defaults. |
+| D11 | Initial qualification candidates are Kali Rolling, Debian 13 and Ubuntu 24.04 LTS. Initial packaging target is x86-64. | Pin exact test images, including a dated Kali snapshot. Exercise full VMs, minimal installations, restricted accounts, namespace visibility, missing commands and volatile journals. Publish only measured support. |
+
+## Reconciliation with design history
+
+| Design record | Carried forward | Superseded or narrowed for this release sequence |
+|---|---|---|
+| [Project vision](01_Project_Vision.md) and [Day 01](development/Day-01.md) | Offline Python CLI, evidence-linked conclusions, modularity, reproducibility, minimal impact and standalone deployment. | The repeatability guarantee applies to a fixed bundle and processing inputs. Live collection is time-scoped. An assumed privileged operator becomes scoped ordinary-user operation. Direct raw-evidence AI interpretation gives way to D09. Broader distro support follows measured qualification. |
+| [Architecture](02_Architecture.md) and [Day 02](development/Day-02.md) | Staged orchestration, separate telemetry, immutable effective config (defaults → environment → file → CLI), rules after correlation, optional narrative and multiple report sinks. | A coordinator writer persists before reporting. Parser output is an explicit intermediate stage. Coverage gates boolean predicates. A full graph export requires intentional disclosure. Encrypted transport archives are a possible export feature. MVP discovery uses D08 in place of scanning host directories. |
+| [Evidence collection](03_Evidence_Collection.md) and [Day 03](development/Day-03.md) | Passive, targeted raw collection with direct Linux sources preferred, contextual metadata, typed downstream normalization and bounded native fallbacks. | “File parsing collectors” acquire bytes. Network ownership mapping happens downstream. Readiness takes precedence over strict global volatility order. A missing command yields a scoped unavailable outcome. In-memory handoff ends at the coordinator writer. |
+| [Collector framework](04_Collector_Framework.md) and [Day 04](development/Day-04.md) | Initialize, Collect, Teardown; metadata, dependency DAG, optional and required inputs, privilege checks, graceful degradation, provenance and collector versioning. | D03 replaces the live thread option. D08 replaces optional signature checks and auto-discovery in the MVP. Bounded handoff may apply backpressure or stop acquisition. Separate coverage supplements the four terminal outcomes. Parent-side cleanup remains possible after a worker crash. |
+
+## Release architecture
+
+1. **Evidence engine.** Versioned original bundles, safe reopening, offline verification, recoverable capture and pinned replay of synthetic evidence.
+2. **Linux investigation engine.** Built-in passive collectors, bounded orchestration, Linux parsers and typed scoped observations on the proposed qualification targets.
+3. **Deterministic MVP.** Evidence-linked correlation, rules, coverage-aware findings and actionable JSON and Markdown reports. All core functions operate offline.
+4. **Flagship release.** Broaden documented coverage across the ten Day 03 domains. Include HTML and PDF, optional bounded AI interpretation, evidence-linked investigation and human remediation guidance, measured performance and detection quality, independent security review, reproducible installation and contributor workflows. Publish scope-specific competitive measurements with their test protocol.
+
+Full disk imaging, full memory acquisition, packet capture and continuous monitoring are outside V1. Fleet coordination, graph query services and external plugin execution remain possible future work. The historical sub-60-second acquisition target, zero high-severity findings on baseline fixtures and detection of every explicitly seeded test case are qualification targets. Attach hardware, collection profile, fixture population and results to each claim.
+
+## Boundaries still requiring decisions
+
+The historical YAML/JSON configuration and YAML rules have no finalized safe grammar. External plugin verification, encrypted export and distributed execution have no approved trust or key lifecycle. Signature-assisted custody is separate from internal bundle verification. Release packaging, stronger confinement, expanded rule semantics and field-level AI disclosure all require later specifications. The project status assigns these decisions to their first dependent milestone.
