@@ -1,0 +1,808 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:linvest:v1:analysis",
+  "type": "object",
+  "properties": {
+    "analysis_id": {
+      "$ref": "urn:linvest:v1:common#/$defs/id"
+    },
+    "bundle_id": {
+      "$ref": "urn:linvest:v1:common#/$defs/id"
+    },
+    "capture_id": {
+      "$ref": "urn:linvest:v1:common#/$defs/id"
+    },
+    "manifest_sha256": {
+      "$ref": "urn:linvest:v1:common#/$defs/digest"
+    },
+    "evidence_schema_version": {
+      "const": "1.0"
+    },
+    "derived_schema_version": {
+      "const": "1.0"
+    },
+    "required_features": {
+      "type": "array",
+      "items": {
+        "$ref": "urn:linvest:v1:common#/$defs/id"
+      },
+      "minItems": 0,
+      "maxItems": 2048
+    },
+    "engine": {
+      "$ref": "urn:linvest:v1:common#/$defs/component"
+    },
+    "parsers": {
+      "type": "array",
+      "items": {
+        "$ref": "urn:linvest:v1:common#/$defs/component"
+      },
+      "minItems": 0,
+      "maxItems": 2048
+    },
+    "normalizer": {
+      "$ref": "urn:linvest:v1:common#/$defs/component"
+    },
+    "correlator": {
+      "$ref": "urn:linvest:v1:common#/$defs/component"
+    },
+    "ruleset": {
+      "$ref": "urn:linvest:v1:common#/$defs/component"
+    },
+    "config": {
+      "type": "object",
+      "maxProperties": 128
+    },
+    "rule_parameters": {
+      "type": "object",
+      "maxProperties": 128
+    },
+    "sensitivity": {
+      "enum": [
+        "restricted",
+        "synthetic"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "record_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "kind": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "fields": {
+                "type": "object",
+                "maxProperties": 128,
+                "minProperties": 1
+              },
+              "parser_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "raw_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/raw_ref"
+                },
+                "minItems": 1,
+                "maxItems": 2048
+              },
+              "field_reasons": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "$ref": "urn:linvest:v1:common#/$defs/reason"
+                }
+              }
+            },
+            "required": [
+              "record_id",
+              "kind",
+              "fields",
+              "parser_id",
+              "raw_refs"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 2048
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "$ref": "urn:linvest:v1:common#/$defs/reason"
+              },
+              "scope_ref": {
+                "$ref": "urn:linvest:v1:common#/$defs/scope_ref"
+              },
+              "raw_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/raw_ref"
+                },
+                "minItems": 0,
+                "maxItems": 2048
+              },
+              "usable_coverage": {
+                "enum": [
+                  "partial",
+                  "unknown",
+                  "unavailable"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "scope_ref",
+              "raw_refs"
+            ],
+            "additionalProperties": false,
+            "if": {
+              "properties": {
+                "code": {
+                  "enum": [
+                    "malformed_input",
+                    "byte_limit",
+                    "record_limit",
+                    "resource_limit",
+                    "time_limit",
+                    "policy_excluded"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "usable_coverage"
+              ]
+            }
+          },
+          "minItems": 0,
+          "maxItems": 2048
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "entity_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "type": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "identity": {
+                "type": "object",
+                "maxProperties": 128,
+                "minProperties": 1
+              },
+              "attributes": {
+                "type": "object",
+                "maxProperties": 128
+              },
+              "record_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/id"
+                },
+                "minItems": 1,
+                "maxItems": 2048
+              },
+              "field_reasons": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "$ref": "urn:linvest:v1:common#/$defs/reason"
+                }
+              }
+            },
+            "required": [
+              "entity_id",
+              "type",
+              "identity",
+              "attributes",
+              "record_refs"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "process"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "identity": {
+                      "properties": {
+                        "capture_id": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/id"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "boot_id": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/id"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "pid_ns": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/id"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "pid": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/uint"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "start_ticks": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/uint"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "capture_id",
+                        "boot_id",
+                        "pid_ns",
+                        "pid",
+                        "start_ticks"
+                      ]
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "socket"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "identity": {
+                      "properties": {
+                        "capture_id": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/id"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "boot_id": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/id"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "net_ns": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/id"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "socket_cookie": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/uint"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "capture_id",
+                        "boot_id",
+                        "net_ns",
+                        "socket_cookie"
+                      ]
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "host"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "identity": {
+                      "properties": {
+                        "capture_id": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/id"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "host_id": {
+                          "anyOf": [
+                            {
+                              "$ref": "urn:linvest:v1:common#/$defs/id"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "capture_id",
+                        "host_id"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 2048
+        },
+        "observables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "observable_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "subject": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "field": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "value": {},
+              "unit": {
+                "anyOf": [
+                  {
+                    "$ref": "urn:linvest:v1:common#/$defs/text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "started_utc": {
+                "$ref": "urn:linvest:v1:common#/$defs/utc"
+              },
+              "ended_utc": {
+                "$ref": "urn:linvest:v1:common#/$defs/utc"
+              },
+              "record_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/id"
+                },
+                "minItems": 1,
+                "maxItems": 2048
+              },
+              "field_reasons": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "$ref": "urn:linvest:v1:common#/$defs/reason"
+                }
+              }
+            },
+            "required": [
+              "observable_id",
+              "subject",
+              "field",
+              "value",
+              "unit",
+              "started_utc",
+              "ended_utc",
+              "record_refs"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 2048
+        },
+        "relationships": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "relationship_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "type": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "source_entity": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "target_entity": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "join_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "join_version": {
+                "$ref": "urn:linvest:v1:common#/$defs/text"
+              },
+              "predicate": {
+                "$ref": "urn:linvest:v1:common#/$defs/text"
+              },
+              "record_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/id"
+                },
+                "minItems": 1,
+                "maxItems": 2048
+              },
+              "raw_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/raw_ref"
+                },
+                "minItems": 1,
+                "maxItems": 2048
+              },
+              "limitations": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/text"
+                },
+                "minItems": 0,
+                "maxItems": 2048
+              }
+            },
+            "required": [
+              "relationship_id",
+              "type",
+              "source_entity",
+              "target_entity",
+              "join_id",
+              "join_version",
+              "predicate",
+              "record_refs",
+              "raw_refs",
+              "limitations"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 2048
+        },
+        "evaluations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "evaluation_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "rule_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "rule_version": {
+                "$ref": "urn:linvest:v1:common#/$defs/text"
+              },
+              "subject": {
+                "anyOf": [
+                  {
+                    "$ref": "urn:linvest:v1:common#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "scope_ref": {
+                      "$ref": "urn:linvest:v1:common#/$defs/scope_ref"
+                    },
+                    "minimum": {
+                      "enum": [
+                        "complete",
+                        "partial"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "scope_ref",
+                    "minimum"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 2048
+              },
+              "record_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/id"
+                },
+                "minItems": 0,
+                "maxItems": 2048
+              },
+              "relationship_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/id"
+                },
+                "minItems": 0,
+                "maxItems": 2048
+              },
+              "outcome": {
+                "enum": [
+                  "matched",
+                  "not_matched",
+                  "not_evaluated"
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/reason"
+                },
+                "minItems": 0,
+                "maxItems": 2048
+              },
+              "predicates": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/text"
+                },
+                "minItems": 0,
+                "maxItems": 2048
+              }
+            },
+            "required": [
+              "evaluation_id",
+              "rule_id",
+              "rule_version",
+              "subject",
+              "requirements",
+              "record_refs",
+              "relationship_refs",
+              "outcome",
+              "reasons",
+              "predicates"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 2048
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "finding_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "evaluation_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "subject": {
+                "anyOf": [
+                  {
+                    "$ref": "urn:linvest:v1:common#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rule_id": {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              "rule_version": {
+                "$ref": "urn:linvest:v1:common#/$defs/text"
+              },
+              "relationship_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/id"
+                },
+                "minItems": 0,
+                "maxItems": 2048
+              },
+              "claim": {
+                "$ref": "urn:linvest:v1:common#/$defs/text"
+              },
+              "rationale": {
+                "$ref": "urn:linvest:v1:common#/$defs/text"
+              },
+              "raw_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/raw_ref"
+                },
+                "minItems": 1,
+                "maxItems": 2048
+              },
+              "severity": {
+                "enum": [
+                  "informational",
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ]
+              },
+              "severity_rationale": {
+                "$ref": "urn:linvest:v1:common#/$defs/text"
+              },
+              "strength": {
+                "enum": [
+                  "direct",
+                  "corroborated",
+                  "limited"
+                ]
+              },
+              "strength_rationale": {
+                "$ref": "urn:linvest:v1:common#/$defs/text"
+              },
+              "limitations": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/text"
+                },
+                "minItems": 0,
+                "maxItems": 2048
+              },
+              "benign_explanations": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/text"
+                },
+                "minItems": 0,
+                "maxItems": 2048
+              },
+              "guidance": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "finding_id": {
+                      "$ref": "urn:linvest:v1:common#/$defs/id"
+                    },
+                    "raw_refs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "urn:linvest:v1:common#/$defs/raw_ref"
+                      },
+                      "minItems": 1,
+                      "maxItems": 2048
+                    },
+                    "text": {
+                      "$ref": "urn:linvest:v1:common#/$defs/text"
+                    }
+                  },
+                  "required": [
+                    "finding_id",
+                    "raw_refs",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 2048
+              }
+            },
+            "required": [
+              "finding_id",
+              "evaluation_id",
+              "subject",
+              "rule_id",
+              "rule_version",
+              "relationship_refs",
+              "claim",
+              "rationale",
+              "raw_refs",
+              "severity",
+              "severity_rationale",
+              "strength",
+              "strength_rationale",
+              "limitations",
+              "benign_explanations",
+              "guidance"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 2048
+        }
+      },
+      "required": [
+        "records",
+        "diagnostics",
+        "entities",
+        "observables",
+        "relationships",
+        "evaluations",
+        "findings"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "analysis_id",
+    "bundle_id",
+    "capture_id",
+    "manifest_sha256",
+    "evidence_schema_version",
+    "derived_schema_version",
+    "required_features",
+    "engine",
+    "parsers",
+    "normalizer",
+    "correlator",
+    "ruleset",
+    "config",
+    "rule_parameters",
+    "sensitivity",
+    "payload"
+  ],
+  "additionalProperties": false
+}

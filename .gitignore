@@ -34,3 +34,8 @@ build/
 
 # Environment
 .env
+
+# Verification development tools
+.hypothesis/
+.mypy_cache/
+.ruff_cache/

@@ -1,0 +1,8 @@
+Linvest synthetic conformance definitions, version 1.0
+parser process: ASCII pid, start ticks, net namespace, socket cookie, executable path.
+parser socket: ASCII net namespace, socket cookie, protocol, address, port, state.
+parser static: ASCII ID= followed by OS identifier.
+normalizer: scope process by capture, boot and PID namespace; scope socket by capture, boot and network namespace.
+correlator: the same frozen epoch, network namespace and stable cookie link process to socket.
+ruleset: temp-listener requires a linked /tmp executable and listening TCP endpoint. auth-failures requires complete auth coverage.
+engine: hand-authored conformance data. All inputs and observations are synthetic.

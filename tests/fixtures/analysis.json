@@ -1,0 +1,357 @@
+{
+  "analysis_id": "analysis-demo",
+  "bundle_id": "bundle-demo",
+  "capture_id": "cap-demo",
+  "manifest_sha256": "3919b713b4439581a219e140b3be60a1dd7541582e5b1021085a9eb100b73ab1",
+  "evidence_schema_version": "1.0",
+  "derived_schema_version": "1.0",
+  "required_features": [],
+  "engine": {
+    "id": "fixture.engine",
+    "version": "1.0",
+    "sha256": "1fea4195d2d3ad2943aafbe5e7b7a90b9ffa7c9b570b9e4e7eafed786e817c70"
+  },
+  "parsers": [
+    {
+      "id": "fixture.process",
+      "version": "1.0",
+      "sha256": "1fea4195d2d3ad2943aafbe5e7b7a90b9ffa7c9b570b9e4e7eafed786e817c70"
+    },
+    {
+      "id": "fixture.socket",
+      "version": "1.0",
+      "sha256": "1fea4195d2d3ad2943aafbe5e7b7a90b9ffa7c9b570b9e4e7eafed786e817c70"
+    },
+    {
+      "id": "fixture.static",
+      "version": "1.0",
+      "sha256": "1fea4195d2d3ad2943aafbe5e7b7a90b9ffa7c9b570b9e4e7eafed786e817c70"
+    }
+  ],
+  "normalizer": {
+    "id": "fixture.normalize",
+    "version": "1.0",
+    "sha256": "1fea4195d2d3ad2943aafbe5e7b7a90b9ffa7c9b570b9e4e7eafed786e817c70"
+  },
+  "correlator": {
+    "id": "fixture.correlate",
+    "version": "1.0",
+    "sha256": "1fea4195d2d3ad2943aafbe5e7b7a90b9ffa7c9b570b9e4e7eafed786e817c70"
+  },
+  "ruleset": {
+    "id": "fixture.rules",
+    "version": "1.0",
+    "sha256": "1fea4195d2d3ad2943aafbe5e7b7a90b9ffa7c9b570b9e4e7eafed786e817c70"
+  },
+  "config": {
+    "profile": "fixture-basic"
+  },
+  "rule_parameters": {
+    "temp-listener": {
+      "directory": "/tmp",
+      "protocol": "tcp",
+      "state": "LISTEN"
+    },
+    "auth-failures": {
+      "minimum_failures": 2
+    }
+  },
+  "sensitivity": "synthetic",
+  "payload": {
+    "records": [
+      {
+        "record_id": "rp",
+        "kind": "process",
+        "fields": {
+          "pid": 41,
+          "start_ticks": 900,
+          "net_ns": "77",
+          "socket_cookie": 6001,
+          "path": "/tmp/demo-agent"
+        },
+        "parser_id": "fixture.process",
+        "raw_refs": [
+          {
+            "artifact_id": "p",
+            "offset": 0,
+            "length": 31
+          }
+        ]
+      },
+      {
+        "record_id": "rn",
+        "kind": "socket",
+        "fields": {
+          "net_ns": "77",
+          "socket_cookie": 6001,
+          "protocol": "tcp",
+          "address": "127.0.0.1",
+          "port": 4444,
+          "state": "LISTEN"
+        },
+        "parser_id": "fixture.socket",
+        "raw_refs": [
+          {
+            "artifact_id": "n",
+            "offset": 0,
+            "length": 34
+          }
+        ]
+      },
+      {
+        "record_id": "rs",
+        "kind": "static",
+        "fields": {
+          "os_id": "fixture-linux"
+        },
+        "parser_id": "fixture.static",
+        "raw_refs": [
+          {
+            "artifact_id": "s",
+            "offset": 0,
+            "length": 17
+          }
+        ]
+      }
+    ],
+    "entities": [
+      {
+        "entity_id": "ep",
+        "type": "process",
+        "identity": {
+          "capture_id": "cap-demo",
+          "boot_id": "boot-demo",
+          "pid_ns": "pidns-demo",
+          "pid": 41,
+          "start_ticks": 900
+        },
+        "attributes": {
+          "pid": 41,
+          "start_ticks": 900,
+          "net_ns": "77",
+          "socket_cookie": 6001,
+          "path": "/tmp/demo-agent"
+        },
+        "record_refs": [
+          "rp"
+        ]
+      },
+      {
+        "entity_id": "en",
+        "type": "socket",
+        "identity": {
+          "capture_id": "cap-demo",
+          "boot_id": "boot-demo",
+          "net_ns": "77",
+          "socket_cookie": 6001
+        },
+        "attributes": {
+          "net_ns": "77",
+          "socket_cookie": 6001,
+          "protocol": "tcp",
+          "address": "127.0.0.1",
+          "port": 4444,
+          "state": "LISTEN"
+        },
+        "record_refs": [
+          "rn"
+        ]
+      },
+      {
+        "entity_id": "eh",
+        "type": "host",
+        "identity": {
+          "capture_id": "cap-demo",
+          "host_id": "host-demo"
+        },
+        "attributes": {
+          "os_id": "fixture-linux"
+        },
+        "record_refs": [
+          "rs"
+        ]
+      }
+    ],
+    "observables": [
+      {
+        "observable_id": "op",
+        "subject": "ep",
+        "field": "path",
+        "value": "/tmp/demo-agent",
+        "unit": null,
+        "started_utc": "2000-01-01T00:00:00Z",
+        "ended_utc": "2000-01-01T00:00:00Z",
+        "record_refs": [
+          "rp"
+        ]
+      },
+      {
+        "observable_id": "on",
+        "subject": "en",
+        "field": "endpoint",
+        "value": {
+          "net_ns": "77",
+          "socket_cookie": 6001,
+          "protocol": "tcp",
+          "address": "127.0.0.1",
+          "port": 4444,
+          "state": "LISTEN"
+        },
+        "unit": null,
+        "started_utc": "2000-01-01T00:00:00Z",
+        "ended_utc": "2000-01-01T00:00:00Z",
+        "record_refs": [
+          "rn"
+        ]
+      }
+    ],
+    "relationships": [
+      {
+        "relationship_id": "e1",
+        "type": "holds_socket",
+        "source_entity": "ep",
+        "target_entity": "en",
+        "join_id": "fixture.cookie",
+        "join_version": "1.0",
+        "predicate": "Same capture, frozen epoch, network namespace 77 and stable cookie 6001.",
+        "record_refs": [
+          "rp",
+          "rn"
+        ],
+        "raw_refs": [
+          {
+            "artifact_id": "p",
+            "offset": 0,
+            "length": 31
+          },
+          {
+            "artifact_id": "n",
+            "offset": 0,
+            "length": 34
+          }
+        ],
+        "limitations": [
+          "Supports the frozen epoch only."
+        ]
+      }
+    ],
+    "diagnostics": [],
+    "evaluations": [
+      {
+        "evaluation_id": "ev1",
+        "rule_id": "temp-listener",
+        "rule_version": "1.0",
+        "subject": "ep",
+        "requirements": [
+          {
+            "scope_ref": {
+              "slot_id": "process",
+              "attempt_id": "ap",
+              "scope_id": "selected"
+            },
+            "minimum": "complete"
+          },
+          {
+            "scope_ref": {
+              "slot_id": "socket",
+              "attempt_id": "an",
+              "scope_id": "selected"
+            },
+            "minimum": "complete"
+          }
+        ],
+        "record_refs": [
+          "rp",
+          "rn"
+        ],
+        "relationship_refs": [
+          "e1"
+        ],
+        "outcome": "matched",
+        "reasons": [],
+        "predicates": [
+          "Executable under /tmp.",
+          "Linked TCP socket is listening."
+        ]
+      },
+      {
+        "evaluation_id": "ev2",
+        "rule_id": "auth-failures",
+        "rule_version": "1.0",
+        "subject": null,
+        "requirements": [
+          {
+            "scope_ref": {
+              "slot_id": "auth",
+              "attempt_id": "aa",
+              "scope_id": "selected"
+            },
+            "minimum": "complete"
+          }
+        ],
+        "record_refs": [],
+        "relationship_refs": [],
+        "outcome": "not_evaluated",
+        "reasons": [
+          "insufficient_coverage",
+          "permission_denied"
+        ],
+        "predicates": []
+      }
+    ],
+    "findings": [
+      {
+        "finding_id": "f1",
+        "evaluation_id": "ev1",
+        "rule_id": "temp-listener",
+        "rule_version": "1.0",
+        "subject": "ep",
+        "relationship_refs": [
+          "e1"
+        ],
+        "claim": "The temporary-path process holds a loopback TCP listener at 127.0.0.1:4444.",
+        "rationale": "The observed executable path and linked listening endpoint meet both predicates.",
+        "raw_refs": [
+          {
+            "artifact_id": "p",
+            "offset": 0,
+            "length": 31
+          },
+          {
+            "artifact_id": "n",
+            "offset": 0,
+            "length": 34
+          }
+        ],
+        "severity": "medium",
+        "severity_rationale": "The executable origin and expected service binding warrant investigation.",
+        "strength": "direct",
+        "strength_rationale": "The fixture records the executable path and stable socket ownership in the same epoch.",
+        "limitations": [
+          "Intent is unknown."
+        ],
+        "benign_explanations": [
+          "Legitimate local test services can produce this observation."
+        ],
+        "guidance": [
+          {
+            "finding_id": "f1",
+            "raw_refs": [
+              {
+                "artifact_id": "p",
+                "offset": 0,
+                "length": 31
+              },
+              {
+                "artifact_id": "n",
+                "offset": 0,
+                "length": 34
+              }
+            ],
+            "text": "Verify the executable’s origin and the service owner's expected listener before considering a manual response."
+          }
+        ]
+      }
+    ]
+  }
+}

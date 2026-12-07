@@ -24,6 +24,10 @@ Live reads have side effects such as cache activity, audit events and resource u
 | D10 | Operate with least privilege and no implicit elevation. | Run as invoked. Record actual access failures, visibility scope and limitations. Avoid modifying the host to gain visibility. Keep sensitive sources such as full environments, private keys and password hashes outside defaults. |
 | D11 | Initial qualification candidates are Kali Rolling, Debian 13 and Ubuntu 24.04 LTS. Initial packaging target is x86-64. | Pin exact test images, including a dated Kali snapshot. Exercise full VMs, minimal installations, restricted accounts, namespace visibility, missing commands and volatile journals. Publish only measured support. |
 
+## M05-B implementation of D02, D04, D06 and D07
+
+The maintainer authorized the executable evidence contract against dd3d8c6. Python 3.11+ package metadata, local JSON Schema Draft 2020-12 validation, separate semantic checks and immutable bounded byte snapshots implement the approved decisions. The linked wire profile defines concrete field shapes, independent version checks, byte and work budgets, and the initial Linux filesystem boundary. These choices instantiate v1.0. The approved logical model and historical decisions stand. Filesystem and distribution qualification remain separate gates. [Executable contract and API](M05B_Verification.md)
+
 ## Reconciliation with design history
 
 | Design record | Carried forward | Superseded or narrowed for this release sequence |

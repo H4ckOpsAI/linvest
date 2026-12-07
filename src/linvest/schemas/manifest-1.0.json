@@ -1,0 +1,553 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:linvest:v1:manifest",
+  "type": "object",
+  "properties": {
+    "bundle_format": {
+      "const": "linvest.evidence"
+    },
+    "format_version": {
+      "const": "1.0"
+    },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "bundle_id": {
+      "$ref": "urn:linvest:v1:common#/$defs/id"
+    },
+    "investigation_id": {
+      "$ref": "urn:linvest:v1:common#/$defs/id"
+    },
+    "capture_id": {
+      "$ref": "urn:linvest:v1:common#/$defs/id"
+    },
+    "state": {
+      "enum": [
+        "complete",
+        "incomplete"
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "$ref": "urn:linvest:v1:common#/$defs/reason"
+      },
+      "minItems": 0,
+      "maxItems": 2048
+    },
+    "context": {
+      "type": "object",
+      "properties": {
+        "host_id": {
+          "$ref": "urn:linvest:v1:common#/$defs/id"
+        },
+        "mode": {
+          "enum": [
+            "live",
+            "synthetic"
+          ]
+        },
+        "build": {
+          "$ref": "urn:linvest:v1:common#/$defs/text"
+        },
+        "profile_id": {
+          "$ref": "urn:linvest:v1:common#/$defs/id"
+        },
+        "profile_version": {
+          "$ref": "urn:linvest:v1:common#/$defs/text"
+        },
+        "started_utc": {
+          "$ref": "urn:linvest:v1:common#/$defs/utc"
+        },
+        "ended_utc": {
+          "anyOf": [
+            {
+              "$ref": "urn:linvest:v1:common#/$defs/utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration_ns": {
+          "anyOf": [
+            {
+              "$ref": "urn:linvest:v1:common#/$defs/uint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "boot_id": {
+          "anyOf": [
+            {
+              "$ref": "urn:linvest:v1:common#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pid_ns": {
+          "anyOf": [
+            {
+              "$ref": "urn:linvest:v1:common#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "net_ns": {
+          "anyOf": [
+            {
+              "$ref": "urn:linvest:v1:common#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mount_ns": {
+          "anyOf": [
+            {
+              "$ref": "urn:linvest:v1:common#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "access": {
+          "type": "object",
+          "properties": {
+            "effective_uid": {
+              "anyOf": [
+                {
+                  "$ref": "urn:linvest:v1:common#/$defs/uint"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "capabilities": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "urn:linvest:v1:common#/$defs/id"
+                  },
+                  "minItems": 0,
+                  "maxItems": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "effective_uid",
+            "capabilities"
+          ],
+          "additionalProperties": false
+        },
+        "clock_notes": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:linvest:v1:common#/$defs/text"
+          },
+          "minItems": 0,
+          "maxItems": 2048
+        },
+        "limits": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^(?:[a-z][a-z0-9_]{0,63})(?![\\s\\S])"
+          },
+          "additionalProperties": {
+            "$ref": "urn:linvest:v1:common#/$defs/uint"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:linvest:v1:common#/$defs/text"
+          },
+          "minItems": 0,
+          "maxItems": 2048
+        }
+      },
+      "required": [
+        "host_id",
+        "mode",
+        "build",
+        "profile_id",
+        "profile_version",
+        "started_utc",
+        "ended_utc",
+        "duration_ns",
+        "boot_id",
+        "pid_ns",
+        "net_ns",
+        "mount_ns",
+        "access",
+        "clock_notes",
+        "limits",
+        "limitations"
+      ],
+      "additionalProperties": false
+    },
+    "plan": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "$ref": "urn:linvest:v1:common#/$defs/id"
+          },
+          "collector_id": {
+            "$ref": "urn:linvest:v1:common#/$defs/id"
+          },
+          "collector_version": {
+            "$ref": "urn:linvest:v1:common#/$defs/text"
+          },
+          "requested": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "scope_id": {
+                  "$ref": "urn:linvest:v1:common#/$defs/id"
+                },
+                "domain": {
+                  "$ref": "urn:linvest:v1:common#/$defs/id"
+                },
+                "selector": {
+                  "type": "object",
+                  "maxProperties": 128,
+                  "minProperties": 1
+                }
+              },
+              "required": [
+                "scope_id",
+                "domain",
+                "selector"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 2048
+          }
+        },
+        "required": [
+          "slot_id",
+          "collector_id",
+          "collector_version",
+          "requested"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 2048
+    },
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "attempt_id": {
+            "$ref": "urn:linvest:v1:common#/$defs/id"
+          },
+          "slot_id": {
+            "$ref": "urn:linvest:v1:common#/$defs/id"
+          },
+          "retry_of": {
+            "anyOf": [
+              {
+                "$ref": "urn:linvest:v1:common#/$defs/id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "success",
+              "failed",
+              "skipped",
+              "timed_out"
+            ]
+          },
+          "started_utc": {
+            "anyOf": [
+              {
+                "$ref": "urn:linvest:v1:common#/$defs/utc"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ended_utc": {
+            "anyOf": [
+              {
+                "$ref": "urn:linvest:v1:common#/$defs/utc"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_ns": {
+            "anyOf": [
+              {
+                "$ref": "urn:linvest:v1:common#/$defs/uint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "scope_id": {
+                  "$ref": "urn:linvest:v1:common#/$defs/id"
+                },
+                "coverage": {
+                  "enum": [
+                    "complete",
+                    "partial",
+                    "unavailable",
+                    "unknown"
+                  ]
+                },
+                "observed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "maxProperties": 128,
+                    "minProperties": 1,
+                    "properties": {
+                      "count": {
+                        "$ref": "urn:linvest:v1:common#/$defs/uint"
+                      }
+                    }
+                  },
+                  "minItems": 0,
+                  "maxItems": 2048
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "urn:linvest:v1:common#/$defs/reason"
+                  },
+                  "minItems": 0,
+                  "maxItems": 2048
+                },
+                "limitations": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "urn:linvest:v1:common#/$defs/text"
+                  },
+                  "minItems": 0,
+                  "maxItems": 2048
+                }
+              },
+              "required": [
+                "scope_id",
+                "coverage",
+                "observed",
+                "reasons",
+                "limitations"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 2048
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "urn:linvest:v1:common#/$defs/reason"
+            },
+            "minItems": 0,
+            "maxItems": 2048
+          }
+        },
+        "required": [
+          "attempt_id",
+          "slot_id",
+          "retry_of",
+          "status",
+          "started_utc",
+          "ended_utc",
+          "duration_ns",
+          "scopes",
+          "reasons"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 2048
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "artifact_id": {
+            "$ref": "urn:linvest:v1:common#/$defs/id"
+          },
+          "attempt_id": {
+            "$ref": "urn:linvest:v1:common#/$defs/id"
+          },
+          "scope_id": {
+            "$ref": "urn:linvest:v1:common#/$defs/id"
+          },
+          "source": {
+            "$ref": "urn:linvest:v1:common#/$defs/text"
+          },
+          "method": {
+            "enum": [
+              "file_read",
+              "kernel_interface",
+              "binary_stdout",
+              "binary_stderr",
+              "synthetic"
+            ]
+          },
+          "source_format": {
+            "$ref": "urn:linvest:v1:common#/$defs/id"
+          },
+          "source_format_version": {
+            "$ref": "urn:linvest:v1:common#/$defs/text"
+          },
+          "started_utc": {
+            "$ref": "urn:linvest:v1:common#/$defs/utc"
+          },
+          "ended_utc": {
+            "$ref": "urn:linvest:v1:common#/$defs/utc"
+          },
+          "length": {
+            "$ref": "urn:linvest:v1:common#/$defs/uint"
+          },
+          "sha256": {
+            "$ref": "urn:linvest:v1:common#/$defs/digest"
+          },
+          "path": {
+            "$ref": "urn:linvest:v1:common#/$defs/text"
+          },
+          "completeness": {
+            "enum": [
+              "complete",
+              "truncated",
+              "unknown"
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "urn:linvest:v1:common#/$defs/reason"
+            },
+            "minItems": 0,
+            "maxItems": 2048
+          },
+          "sensitivity": {
+            "enum": [
+              "restricted",
+              "synthetic"
+            ]
+          },
+          "source_offset": {
+            "$ref": "urn:linvest:v1:common#/$defs/uint"
+          },
+          "method_metadata": {
+            "type": "object",
+            "properties": {
+              "executable": {
+                "$ref": "urn:linvest:v1:common#/$defs/text"
+              },
+              "arguments": {
+                "type": "array",
+                "items": {
+                  "$ref": "urn:linvest:v1:common#/$defs/text"
+                },
+                "minItems": 0,
+                "maxItems": 2048
+              },
+              "exit_disposition": {
+                "$ref": "urn:linvest:v1:common#/$defs/text"
+              },
+              "stream": {
+                "enum": [
+                  "stdout",
+                  "stderr"
+                ]
+              }
+            },
+            "required": [
+              "executable",
+              "arguments",
+              "exit_disposition",
+              "stream"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "artifact_id",
+          "attempt_id",
+          "scope_id",
+          "source",
+          "method",
+          "source_format",
+          "source_format_version",
+          "started_utc",
+          "ended_utc",
+          "length",
+          "sha256",
+          "path",
+          "completeness",
+          "reasons",
+          "sensitivity"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 2048
+    },
+    "required_features": {
+      "type": "array",
+      "items": {
+        "$ref": "urn:linvest:v1:common#/$defs/id"
+      },
+      "minItems": 0,
+      "maxItems": 2048
+    }
+  },
+  "required": [
+    "bundle_format",
+    "format_version",
+    "schema_version",
+    "bundle_id",
+    "investigation_id",
+    "capture_id",
+    "state",
+    "reasons",
+    "context",
+    "plan",
+    "attempts",
+    "artifacts",
+    "required_features"
+  ],
+  "additionalProperties": false
+}

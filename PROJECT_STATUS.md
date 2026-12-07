@@ -1,6 +1,6 @@
 # Linvest project status
 
-**Current objective · M05-A, architecture finalization and logical evidence contract.** The documentation is ready for maintainer review. **Next implementation objective · M05-B, executable evidence contract and synthetic fixture.** No implementation or platform qualification is recorded at this baseline. Use the [blueprint](docs/MASTER_BLUEPRINT.md) for architecture, the [evidence contract](docs/05_Evidence_Model.md) for interfaces and examples, and the [agent instructions](AGENTS.md) for working practices.
+**M05-B implementation is ready for maintainer review.** The session began on clean main at the approved M05-A revision `dd3d8c6253b3aeaf730cea0aabc5645acb9b8e5b`. Authorization covered the executable evidence contract, verifier, synthetic goldens and local tests. The next implementation objective is M06. See the [API and wire profile](docs/M05B_Verification.md), [decision register](docs/MASTER_BLUEPRINT.md) and [logical evidence contract](docs/05_Evidence_Model.md).
 
 ## Recovery baseline and completed milestones
 
@@ -12,11 +12,12 @@ Local baseline on 2026-12-08: main and the locally recorded origin/main at a1f55
 | 02 · Architecture | 7f60fbb · define system architecture | 422f836 · complete Day 2 | Pipeline, configuration, error handling and subsystem boundaries. |
 | 03 · Evidence collection | 9dbe91f · define evidence collection framework | 647dd76 · complete Day 3 | Source taxonomy, raw/parsed/normalized stages and safe collection constraints. |
 | 04 · Collector framework | dd6c6eb · define collector framework | a1f5588 · complete Day 4 | Lifecycle, dependency eligibility, scheduling, failure handling and provenance. |
-| 05-A · Evidence contract | Current documentation change | Review pending | Canonical register, continuity workflow, logical model, bundle protocol and synthetic conformance case. |
+| 05-A · Evidence contract | dd3d8c6 | Maintainer approved | Canonical register, continuity workflow, logical model, bundle protocol and synthetic conformance case. |
+| 05-B · Executable evidence contract | Working tree based on dd3d8c6 | Implementation review pending | Versioned schemas, bounded descriptor-relative verification, immutable snapshot, derived validation and synthetic conformance suite. |
 
 ## Approved decisions
 
-The maintainer approved D01–D11 in the blueprint. Their scope covers coordinator-owned bounded persistence, supervised live worker processes with one active by default, independent status and coverage with stable reasons, dependency-first scheduling, independent raw acquisition and downstream attribution, exact-byte hashes, versioned bundles with offline verification and replay, bundled MVP registry, findings-first AI, least privilege and no implicit elevation. Initial x86-64 qualification candidates are Kali Rolling, Debian 13 and Ubuntu 24.04 LTS. Product support is pending measured qualification. New v1 field names, wire representation, checkpoint procedure and fixture vectors are M05-A specification choices.
+The maintainer approved D01–D11 in the blueprint. Their scope covers coordinator-owned bounded persistence, supervised live worker processes with one active by default, independent status and coverage with stable reasons, dependency-first scheduling, independent raw acquisition and downstream attribution, exact-byte hashes, versioned bundles with offline verification and replay, bundled MVP registry, findings-first AI, least privilege and no implicit elevation. Initial x86-64 qualification candidates are Kali Rolling, Debian 13 and Ubuntu 24.04 LTS. Product support is pending measured qualification. M05-A established the v1 field vocabulary, directory protocol, checkpoint procedure and fixture vectors. M05-B uses the maintainer-selected Python 3.11+ baseline, src layout, JSON Schema Draft 2020-12 and jsonschema, pytest/Hypothesis, Ruff and mypy. uv.lock pins the dependency closure. The implementation chose a trusted parent-FD API, Linux openat2, in-memory snapshots, conservative filesystem admission and fixed reader ceilings. The wire profile records those review decisions. D01–D11 retain their approved meanings.
 
 ## Pending implementation roadmap
 
@@ -24,7 +25,6 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 1 · M05-B executable model | 05-A | Local schemas, bounded reader, semantic validators and synthetic bundle with golden analysis expectations. All eight contract variations have executable assertions or, for crash mechanics, testable publication expectations. | 3–5 |
 | 1 · M06 CLI and configuration | 05-B | Define verify, analyze and collect surfaces, immutable defaults → environment → file → CLI config, and documented exit dispositions. Exercise offline verify, stdout/stderr separation, invalid input and incomplete capture. | 2–3 |
 | 1 · M07 orchestration and persistence | 05-B, 06 | Coordinator writer, checkpoint/recovery and separate derived store. A synthetic source traverses capture, verify and replay through the CLI. Fault-inject at publication boundaries and storage exhaustion. **Evidence engine gate.** | 4–7 |
 | 2 · M08 collector supervision | 07 | Bundled registry and bounded worker protocol. Test cycles, deterministic ordering, pruning of required dependencies, optional dependencies, crash, timeout and descendant cleanup. | 4–6 |
@@ -45,7 +45,6 @@ Later scope includes external plugin trust, stronger worker confinement, custody
 
 | Decision | Owner and deadline | Working direction and effect |
 |---|---|---|
-| Machine-readable schema dialect, validation library, serialization vectors, numeric ceilings | Evidence maintainer · M05-B | Start with local JSON schemas and Python standard-library byte handling. Specify exact field and aggregate caps and prove boundary cases before accepting external bundles. No general architecture blocker for synthetic fixture work. |
 | Durable filesystem primitives and supported filesystems | Storage maintainer · M07 | Test descriptor-relative safe opens, exclusive publication, fsync ordering, disk-full handling and crash recovery on a named local Linux filesystem. Limit claims to verified semantics. |
 | IPC framing and privilege/confinement profiles | Collector maintainer · M08 | Bounded length-delimited data and a supervised process tree. Identify OS conditions where termination or cleanup cannot be guaranteed, and qualify any stronger isolation separately. |
 | CLI codes, safe config grammar, rule grammar, time skew and identity joins | CLI / detection maintainers · M06, M10–11 | Begin with JSON configuration, curated deterministic rules and conservative joins. Preserve documented precedence. Decide YAML support and explicit bounded parsing before enabling it. |
@@ -54,12 +53,26 @@ Later scope includes external plugin trust, stronger worker confinement, custody
 
 ## Validation and acceptance
 
-- M05-A design review traced all four historical designs and their journals to the blueprint reconciliation. The historical assumptions about live repeatability, sandboxing, permissive plugin discovery and reporting-owned persistence have explicit dispositions.
-- The synthetic byte literals, lengths, SHA-256 digests and full-record references were checked from the specification text. Local document links and the scope of Git changes were checked. These checks validate the documentation only.
-- The M05-A review gate covers the eleven decision entries, record ownership and provenance, separate execution/coverage/integrity outcomes, safe publication and reopening, all eight fixture variations, and the four checkpoint gates. Executable enforcement, destructive fault simulations in disposable environments, benchmark results, packaging and cross-distribution validation are pending.
+M05-A design approval at dd3d8c6 covers the eleven decisions, logical records, publication protocol and reference investigation. M05-B exercises the published-reader side of the protocol. The complete and interrupted fixture variants, tamper and reference failures, unsafe paths, unsupported versions, distinct acquisitions sharing one object, and pre/post-publication visibility all have automated assertions.
+
+Validation ran on Kali Rolling 2026.4, Linux 7.2.15+kali-amd64, x86-64. Temporary test trees used tmpfs. The checkout fixture was also verified on a local filesystem reporting ext-family magic 0xef53. The development environment used uv 0.11.7, jsonschema 4.26.0, pytest 9.2.0, Hypothesis 6.170.32, Ruff 0.17.6 and mypy 1.20.2. uv fetched tools into isolated environments. Offline checks used a populated /tmp/linvest-uv-cache.
+
+| Command or evidence | Observed result |
+|---|---|
+| `.venv/bin/pytest -q` | 164 passed on CPython 3.14.10. |
+| `/tmp/linvest-test-311/bin/pytest -q -o pythonpath=` | 164 passed on CPython 3.11.15 with the installed wheel. |
+| `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`, `.venv/bin/ruff check --select S src/linvest` | Lint, formatting and security rules passed. |
+| `.venv/bin/mypy` | Strict mode passed on all six package modules with the Python 3.11 target. |
+| `uv lock --check --offline`, `uv sync --locked --offline`, `uv pip check --python .venv/bin/python` | Current lock, successful local environment sync and compatible installed dependencies. |
+| `uv build --offline --wheel --out-dir /tmp/linvest-m05b-dist` | Built a wheel with three local schemas and typing marker. Installed offline in the isolated 3.11 environment with `uv pip install --offline --no-deps --reinstall`. |
+| Installed-wheel smoke using `python -I` and a Python audit hook rejecting socket, subprocess, system and exec events | Original valid_complete, independent digest matched, analysis valid. Zero denied events. |
+| In tests/fixtures, `sha256sum -c SHA256SUMS` and `jq -cS .payload analysis.json \| cmp - payload.golden.json` | All eight fixture file checksums and independent compact encoding matched. |
+| Hostile I/O tests | Actual symlinks, hard links, FIFO, real cross-mount traversal, pinned-inode replacement, read-only timestamps, cleanup on interruption, and bounded EOF/short-read cases passed. Character/block device and socket type decisions were fault-injected. |
+
+The frozen original manifest SHA-256 is `3919b713b4439581a219e140b3be60a1dd7541582e5b1021085a9eb100b73ab1`. The fixture verifies three blobs, 82 physical bytes and 82 logical bytes. The static retry variation verifies 82 physical and 99 logical bytes. The golden analysis binds f1 to matched ev1 and e1 with two raw citations. ev2 remains not_evaluated for the unavailable auth selector. The compact deterministic payload SHA-256 is `feecb37c4bad4c41bdd8c07ad623620c761decc6b968b6f4024c2b186539970a`. These are synthetic supplied records. Parser, rule and renderer implementation remain later milestones.
+
+Qualification gaps include hard deadlines during stalled kernel I/O, measured RSS under concurrency, real same-device bind-mount testing, signature/custody trust, an independent security audit and the named VM matrix. Bandit and pip-audit executables were unavailable in this environment. Ruff security rules and the hostile-input suite ran locally. Production writer durability, storage exhaustion, checkpoint recovery and crash fault injection belong to M07.
 
 ## Next actionable task
 
-Implement M05-B against the evidence contract. Start with a hand-reviewable, synthetic fixture directory and expected derived records from the reference case. Freeze the original manifest bytes and digest in the fixture tests. Use Python, a local schema registry, strict UTF-8/JSON decoding, streaming SHA-256 and explicit validation of IDs, ranges and provenance. Prefer the standard library for filesystem and byte handling; select a schema validator only if it can be pinned and shipped offline. Keep fixture construction independent of the verifier so a shared encoding bug cannot manufacture a passing golden result.
-
-Acceptance requires both valid bundle dispositions, exact digest verification, safe rejection of tampered, dangling, unsafe and unsupported input, deduplication with separate provenance, and deterministic comparison of derived fixture records. Use a private temporary filesystem tree for interruption vectors and preserve the original input in every test. M07 owns the production writer and fault-injected crash recovery. Record test commands, results, unresolved cases and the next objective here at handoff.
+Review M05-B, then authorize M06 to expose the existing verification outcomes through the CLI. Specify safe configuration and exit dispositions, exercise valid complete and incomplete captures, unsupported input and integrity failure, and verify stdout/stderr separation. Keep M07 publication and recovery behind the evidence engine gate.
