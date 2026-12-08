@@ -30,7 +30,7 @@ The maintainer authorized the executable evidence contract against dd3d8c6. Pyth
 
 ### M05-B-R1 verifier profile amendment
 
-The maintainer authorized the correction round on `review/m05b-evidence-engine` at `c90bf7a`. The amended verifier profile is pending maintainer acceptance. D04, D06, D07 and D10 retain their approved meanings. This amendment changes the admissibility of some v1.0 documents without changing their schema shapes, version identifiers, status meanings or fixture bytes.
+The maintainer authorized the correction round on `review/m05b-evidence-engine` at `c90bf7a` and approved the amended verifier profile merged into `main` at `f6c9be3`. D04, D06, D07 and D10 retain their approved meanings. This amendment changes the admissibility of some v1.0 documents without changing their schema shapes, version identifiers, status meanings or fixture bytes.
 
 | Prior verifier behavior | Amended v1.0 validation and compatibility |
 |---|---|
@@ -40,6 +40,10 @@ The maintainer authorized the correction round on `review/m05b-evidence-engine` 
 | Some lookups walked the bundle-relative path again after directory enumeration. | Open each child from the descriptor of its enumerated parent. Keep the read-only flags, type, metadata, closure, length and digest checks. This changes no intended bundle layout. |
 
 Any future acceptance of `corroborated` requires a reviewed provenance and trust contract. The operator transfer workflow creates a private verifier-owned copy and retains fail-closed opens on that copy. [Verifier profile and regression review](M05B_Verification.md)
+
+## M06 public CLI and configuration
+
+The CLI implements offline verification and validation of supplied analysis through M05-B. The operator selects local storage explicitly. The CLI pins its parent using no-follow component opens, and the verifier keeps its existing boundary for the canonical child. Versioned JSON configuration follows defaults → environment → file → CLI and can only lower the existing reader ceilings. The output schema and exit codes expose capture state, limited coverage and evidence integrity separately. Collection is reserved. Coordinator persistence, recovery and synthetic replay belong to M07. [CLI and configuration contract](M06_CLI.md)
 
 ## Reconciliation with design history
 
@@ -61,4 +65,4 @@ Full disk imaging, full memory acquisition, packet capture and continuous monito
 
 ## Boundaries still requiring decisions
 
-The historical YAML/JSON configuration and YAML rules have no finalized safe grammar. External plugin verification, encrypted export and distributed execution have no approved trust or key lifecycle. Signature-assisted custody is separate from internal bundle verification. Release packaging, stronger confinement, expanded rule semantics and field-level AI disclosure all require later specifications. The project status assigns these decisions to their first dependent milestone.
+M06 defines the initial JSON configuration grammar. A rule grammar and any additional configuration formats require separate decisions. External plugin verification, encrypted export and distributed execution have no approved trust or key lifecycle. Signature-assisted custody is separate from internal bundle verification. Release packaging, stronger confinement, expanded rule semantics and field-level AI disclosure all require later specifications. The project status assigns these decisions to their first dependent milestone.

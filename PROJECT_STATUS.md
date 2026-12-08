@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M05-B-R1 corrections are ready for maintainer approval.** The correction session began on clean `review/m05b-evidence-engine` at `c90bf7a`. Authorization covered the six review findings, focused regression tests and documentation. The acceptance gate is the complete local suite, static checks, fixture checksums and locked dependency consistency. M06 is the next implementation objective after approval and separate authorization. [API and wire profile](docs/M05B_Verification.md) · [Decision register](docs/MASTER_BLUEPRINT.md) · [Logical evidence contract](docs/05_Evidence_Model.md)
+**M06 implementation and local acceptance checks are complete, pending maintainer review.** The session began on clean `main` at approved baseline `f6c9be3`. Authorization covered the public CLI, bounded configuration, synthetic tests and packaging checks. The acceptance gate covers CLI behavior and exit codes, preservation of M05-B filesystem and evidence protections, and installed-wheel behavior on Python 3.11. [CLI and configuration](docs/M06_CLI.md) · [Decision register](docs/MASTER_BLUEPRINT.md) · [Verifier API and wire profile](docs/M05B_Verification.md)
 
 ## Recovery baseline and completed milestones
 
@@ -13,8 +13,8 @@ Local baseline on 2026-12-08: main and the locally recorded origin/main at a1f55
 | 03 · Evidence collection | 9dbe91f · define evidence collection framework | 647dd76 · complete Day 3 | Source taxonomy, raw/parsed/normalized stages and safe collection constraints. |
 | 04 · Collector framework | dd6c6eb · define collector framework | a1f5588 · complete Day 4 | Lifecycle, dependency eligibility, scheduling, failure handling and provenance. |
 | 05-A · Evidence contract | dd3d8c6 | Maintainer approved | Canonical register, continuity workflow, logical model, bundle protocol and synthetic conformance case. |
-| 05-B · Executable evidence contract | c90bf7a | Independent static review completed | Versioned schemas, bounded descriptor-relative verification, immutable snapshot, derived validation and synthetic conformance suite. |
-| 05-B-R1 · Independent review corrections | Working tree based on c90bf7a | Maintainer disposition pending | V1.0 verification corrections and operator transfer workflow with regression coverage. |
+| 05-B · Executable evidence contract | c90bf7a, merged at f6c9be3 | Maintainer approved | Versioned schemas, bounded descriptor-relative verification, immutable snapshot, derived validation and synthetic conformance suite. |
+| 05-B-R1 · Independent review corrections | f6c9be3 on main | Maintainer approved, including verifier profile amendment | V1.0 verification corrections and operator transfer workflow with regression coverage. |
 
 ## Approved decisions
 
@@ -26,7 +26,6 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 1 · M06 CLI and configuration | 05-B | Define verify, analyze and collect surfaces, immutable defaults → environment → file → CLI config, and documented exit dispositions. Exercise offline verify, stdout/stderr separation, invalid input and incomplete capture. | 2–3 |
 | 1 · M07 orchestration and persistence | 05-B, 06 | Coordinator writer, checkpoint/recovery and separate derived store. A synthetic source traverses capture, verify and replay through the CLI. Fault-inject at publication boundaries and storage exhaustion. **Evidence engine gate.** | 4–7 |
 | 2 · M08 collector supervision | 07 | Bundled registry and bounded worker protocol. Test cycles, deterministic ordering, pruning of required dependencies, optional dependencies, crash, timeout and descendant cleanup. | 4–6 |
 | 2 · M09 Linux collection | 08 | Scoped process, socket, account, selected persistence and authentication sources. Exercise ordinary-user and restricted visibility cases. Track source version, acquisition window and missing prerequisites. | 5–8 |
@@ -48,7 +47,7 @@ Later scope includes external plugin trust, stronger worker confinement, custody
 |---|---|---|
 | Durable filesystem primitives and supported filesystems | Storage maintainer · M07 | Test descriptor-relative safe opens, exclusive publication, fsync ordering, disk-full handling and crash recovery on a named local Linux filesystem. Limit claims to verified semantics. |
 | IPC framing and privilege/confinement profiles | Collector maintainer · M08 | Bounded length-delimited data and a supervised process tree. Identify OS conditions where termination or cleanup cannot be guaranteed, and qualify any stronger isolation separately. |
-| CLI codes, safe config grammar, rule grammar, time skew and identity joins | CLI / detection maintainers · M06, M10–11 | Begin with JSON configuration, curated deterministic rules and conservative joins. Preserve documented precedence. Decide YAML support and explicit bounded parsing before enabling it. |
+| Rule grammar, time skew and identity joins | Detection maintainers · M10–11 | Use curated deterministic rules and conservative joins. The M06 CLI fixes JSON configuration version 1 and stable exit codes. Any additional configuration format requires its own bounded grammar. |
 | License, reproducible build toolchain, qualification images and benchmark hardware | Release maintainer · M14–15 | Pin dated images and dependencies and publish build and measurement inputs. License selection blocks distribution. |
 | AI field policy and model choice, HTML/PDF renderer, custody and export design | Security and reporting maintainers · M12, M16 or before feature release | Test prompt injection, unsupported claims and disclosure boundaries. Select a local offline renderer and audit its resource-loading behavior. External signed custody and encrypted export remain unscheduled. |
 
@@ -93,8 +92,28 @@ Qualification gaps include hard deadlines during stalled kernel I/O, measured RS
 | `sha256sum -c SHA256SUMS` and `jq -cS .payload analysis.json` compared with `payload.golden.json` | All eight checksums and the independent encoding matched. |
 | `uv lock --check --offline`, `uv sync --check --locked --offline`, `uv pip check --python .venv/bin/python` | Passed with uv 0.11.7. The existing environment needed no changes. |
 
-The [R1 verifier profile amendment](docs/MASTER_BLUEPRINT.md#m05-b-r1-verifier-profile-amendment) records compatibility effects and awaits maintainer acceptance. Schema shapes and frozen fixture bytes were preserved. The test run exercised real cross-mount rejection and modeled foreign-owner permission failures by fault injection. A fresh Python 3.11 wheel run, live foreign-UID denial, same-device bind-mount testing and the named distribution matrix remain open for the revised implementation. A trusted kernel and operator-controlled tree are required, kernel I/O deadlines remain cooperative, and internal consistency and manifest digest matching do not establish source truth or custody.
+The maintainer approved M05-B and the [R1 verifier profile amendment](docs/MASTER_BLUEPRINT.md#m05-b-r1-verifier-profile-amendment), and merged both into `main` at `f6c9be3`. Final approval evidence recorded 188 passing tests on CPython 3.14.10 and 188 passing tests in 3.54 seconds on CPython 3.11.15 using the revised installed wheel with source pythonpath disabled. The compatibility import resolved to site-packages. Online and offline wheel builds, all static gates, fixture checksums, independent payload serialization and dependency checks passed. Independent static review accepted all six corrections. Live foreign-UID denial, same-device bind mounts and the named distribution matrix remain open.
+
+### M06 specification and implementation
+
+`linvest` and `python -m linvest` expose original verification, supplied analysis validation and the unavailable collection command. JSON configuration v1 and result schema v1.0 are documented with stable exit codes. The CLI pins operator-selected parent directories without following symlinks and applies the safe regular-file reader to selected config and analysis files. No evidence schema, golden fixture or dependency lock changed. [M06 contract](docs/M06_CLI.md)
+
+### M06 verification
+
+Local test system was Kali Rolling, Linux 7.2.15+kali-amd64, x86-64. Synthetic copy tests used tmpfs and checkout fixtures exercised ext-family storage.
+
+| Check | Observed result |
+|---|---|
+| `.venv/bin/pytest -q -ra` | 240 passed in 14.74 seconds on CPython 3.14.10, including all 188 existing regressions and 52 new CLI tests. |
+| `env -u PYTHONPATH ~/.local/share/linvest/venvs/py311/bin/python -I -m pytest -q -ra -o pythonpath= /home/kali/linvest/tests` from `/tmp` | 240 passed in 16.48 seconds on CPython 3.11.15. A separate isolated import resolved to the environment's `lib/python3.11/site-packages/linvest/__init__.py`. |
+| `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`, `.venv/bin/ruff check --select S src/linvest`, `.venv/bin/mypy` | Ruff 0.17.6 lint, format and security checks passed. Strict mypy 1.20.2 passed on 10 source files with the Python 3.11 target. |
+| `sha256sum -c SHA256SUMS` and `jq -cS .payload analysis.json \| cmp - payload.golden.json` from `tests/fixtures` | All eight frozen file checksums and the independent serialization matched. |
+| `uv lock --check --offline`, `uv sync --check --locked --offline`, `uv pip check --python ...` | Lock and sync consistency passed. Dependencies were compatible in the primary and Python 3.11 environments. Checks used the populated `/tmp/linvest-uv-cache`. |
+| `uv build --offline --wheel --out-dir /tmp/linvest-m06-dist` | Built fresh wheel with the installed console entry point, typing marker and all three schemas. Wheel and installed schema bytes matched the checkout. Installed offline into the existing 3.11 environment with `uv pip install --offline --no-deps --reinstall`. |
+| Installed CLI and isolation | Installed console verification reported `valid_complete`, matched independent reference and counted 82 physical and logical bytes. Isolated `python -I -m linvest analyze` validated supplied synthetic analysis. Public CLI subprocess tests exercised every documented exit code. A Python audit-hook run denied sockets and child-process execution while verification succeeded and retained nanosecond timestamps. |
+
+The verifier still relies on trusted local storage, kernel and procfs. I/O deadlines remain cooperative. Local tests do not qualify other distributions or the open M05-B filesystem cases. Capture completeness and integrity do not establish source truth or custody. Collection, analysis generation, persistence, recovery and general-purpose replay remain future work.
 
 ## Next actionable task
 
-Review and approve the M05-B-R1 patch and verifier profile amendment. After separate M06 authorization, expose the existing verification outcomes through the CLI and exercise the acceptance criteria in the roadmap. Keep M07 publication and recovery behind the evidence engine gate.
+Review M06. After maintainer approval and separate authorization, begin M07 coordinator persistence and recovery. Exercise the synthetic capture, verification and replay path through the CLI and fault-inject at publication boundaries and storage exhaustion.

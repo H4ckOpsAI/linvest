@@ -25,13 +25,17 @@ class _OpenHow(ctypes.Structure):
     ]
 
 
-def check_parent(parent: int) -> None:
+def check_platform() -> None:
     if (
         sys.platform != "linux"
         or platform.machine() != "x86_64"
         or ctypes.sizeof(ctypes.c_void_p) != 8
     ):
         raise Rejected("filesystem.unsupported")
+
+
+def check_parent(parent: int) -> None:
+    check_platform()
     require(parent >= 0 and stat.S_ISDIR(os.fstat(parent).st_mode), "filesystem.parent")
     # Linux x86-64 struct statfs begins with a native long f_type.
     # Reserve more than its ABI size (120 bytes) and keep native alignment.

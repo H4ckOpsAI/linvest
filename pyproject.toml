@@ -9,6 +9,9 @@ description = "Offline verification of Linvest evidence"
 requires-python = ">=3.11"
 dependencies = ["jsonschema>=4.24,<5", "referencing>=0.35,<1"]
 
+[project.scripts]
+linvest = "linvest.cli:main"
+
 [dependency-groups]
 dev = ["pytest>=8,<10", "hypothesis>=6,<7", "ruff>=0.12,<1", "mypy>=1.16,<2", "types-jsonschema", "setuptools==80.9.0"]
 
