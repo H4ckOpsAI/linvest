@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M05-B implementation is ready for maintainer review.** The session began on clean main at the approved M05-A revision `dd3d8c6253b3aeaf730cea0aabc5645acb9b8e5b`. Authorization covered the executable evidence contract, verifier, synthetic goldens and local tests. The next implementation objective is M06. See the [API and wire profile](docs/M05B_Verification.md), [decision register](docs/MASTER_BLUEPRINT.md) and [logical evidence contract](docs/05_Evidence_Model.md).
+**M05-B-R1 corrections are ready for maintainer approval.** The correction session began on clean `review/m05b-evidence-engine` at `c90bf7a`. Authorization covered the six review findings, focused regression tests and documentation. The acceptance gate is the complete local suite, static checks, fixture checksums and locked dependency consistency. M06 is the next implementation objective after approval and separate authorization. [API and wire profile](docs/M05B_Verification.md) · [Decision register](docs/MASTER_BLUEPRINT.md) · [Logical evidence contract](docs/05_Evidence_Model.md)
 
 ## Recovery baseline and completed milestones
 
@@ -13,7 +13,8 @@ Local baseline on 2026-12-08: main and the locally recorded origin/main at a1f55
 | 03 · Evidence collection | 9dbe91f · define evidence collection framework | 647dd76 · complete Day 3 | Source taxonomy, raw/parsed/normalized stages and safe collection constraints. |
 | 04 · Collector framework | dd6c6eb · define collector framework | a1f5588 · complete Day 4 | Lifecycle, dependency eligibility, scheduling, failure handling and provenance. |
 | 05-A · Evidence contract | dd3d8c6 | Maintainer approved | Canonical register, continuity workflow, logical model, bundle protocol and synthetic conformance case. |
-| 05-B · Executable evidence contract | Working tree based on dd3d8c6 | Implementation review pending | Versioned schemas, bounded descriptor-relative verification, immutable snapshot, derived validation and synthetic conformance suite. |
+| 05-B · Executable evidence contract | c90bf7a | Independent static review completed | Versioned schemas, bounded descriptor-relative verification, immutable snapshot, derived validation and synthetic conformance suite. |
+| 05-B-R1 · Independent review corrections | Working tree based on c90bf7a | Maintainer disposition pending | V1.0 verification corrections and operator transfer workflow with regression coverage. |
 
 ## Approved decisions
 
@@ -55,7 +56,7 @@ Later scope includes external plugin trust, stronger worker confinement, custody
 
 M05-A design approval at dd3d8c6 covers the eleven decisions, logical records, publication protocol and reference investigation. M05-B exercises the published-reader side of the protocol. The complete and interrupted fixture variants, tamper and reference failures, unsafe paths, unsupported versions, distinct acquisitions sharing one object, and pre/post-publication visibility all have automated assertions.
 
-Validation ran on Kali Rolling 2026.4, Linux 7.2.15+kali-amd64, x86-64. Temporary test trees used tmpfs. The checkout fixture was also verified on a local filesystem reporting ext-family magic 0xef53. The development environment used uv 0.11.7, jsonschema 4.26.0, pytest 9.2.0, Hypothesis 6.170.32, Ruff 0.17.6 and mypy 1.20.2. uv fetched tools into isolated environments. Offline checks used a populated /tmp/linvest-uv-cache.
+Baseline M05-B validation ran on Kali Rolling 2026.4, Linux 7.2.15+kali-amd64, x86-64. Temporary test trees used tmpfs. The checkout fixture was also verified on a local filesystem reporting ext-family magic 0xef53. The development environment used uv 0.11.7, jsonschema 4.26.0, pytest 9.2.0, Hypothesis 6.170.32, Ruff 0.17.6 and mypy 1.20.2. uv fetched tools into isolated environments. Offline checks used a populated /tmp/linvest-uv-cache.
 
 | Command or evidence | Observed result |
 |---|---|
@@ -73,6 +74,27 @@ The frozen original manifest SHA-256 is `3919b713b4439581a219e140b3be60a1dd75415
 
 Qualification gaps include hard deadlines during stalled kernel I/O, measured RSS under concurrency, real same-device bind-mount testing, signature/custody trust, an independent security audit and the named VM matrix. Bandit and pip-audit executables were unavailable in this environment. Ruff security rules and the hostile-input suite ran locally. Production writer durability, storage exhaustion, checkpoint recovery and crash fault injection belong to M07.
 
+### M05-B-R1 validation and disposition
+
+| Finding | Correction and regression evidence |
+|---|---|
+| R1 | Withhold `corroborated` because v1.0 cannot establish claim-specific source independence. Regressions cover distinct slots, identical retry bytes and changed bytes under a retry alias. Valid `direct` and `limited` cases still replay. |
+| R2 | Require positive-length byte support for findings and definitive relationship endpoints. Regressions exercise empty artifacts, empty EOF citations, findings with only empty support for a relationship and empty endpoint citations. |
+| R3 | Open each child through its already-enumerated parent descriptor. Raw and blob directory replacement tests check the opened parent inode, rejection, descriptor cleanup and retry. Same-length mutation during a read is also rejected. |
+| R4 | Reject count-only observed extents. Preserve mixtures of status, coverage and artifact completeness and allow diagnostic stderr from an attempted unavailable scope. Regression coverage confirms stderr does not raise usable coverage. |
+| R5 | Document transfer into a private verifier-owned copy. A synthetic controlled copy verifies with the expected digest, and injected directory and file permission denials show fail-closed `O_NOATIME` behavior. |
+| R6 | Reject definitive relationships whose endpoint identity contains a nested unknown. A paired regression allows the unknown value in the endpoint's attributes. |
+
+| Check | M05-B-R1 result |
+|---|---|
+| `.venv/bin/pytest -q -ra` | 188 passed, no skips, including 24 additional collected cases on CPython 3.14.10. Kali Rolling 2026.4, Linux 7.2.15+kali-amd64, x86-64, tmpfs test trees. |
+| Ruff lint, format check and `ruff check --select S src/linvest` | Passed with Ruff 0.17.6. |
+| `.venv/bin/mypy` | Strict check passed on six package modules with mypy 1.20.2 and Python 3.11 target. |
+| `sha256sum -c SHA256SUMS` and `jq -cS .payload analysis.json` compared with `payload.golden.json` | All eight checksums and the independent encoding matched. |
+| `uv lock --check --offline`, `uv sync --check --locked --offline`, `uv pip check --python .venv/bin/python` | Passed with uv 0.11.7. The existing environment needed no changes. |
+
+The [R1 verifier profile amendment](docs/MASTER_BLUEPRINT.md#m05-b-r1-verifier-profile-amendment) records compatibility effects and awaits maintainer acceptance. Schema shapes and frozen fixture bytes were preserved. The test run exercised real cross-mount rejection and modeled foreign-owner permission failures by fault injection. A fresh Python 3.11 wheel run, live foreign-UID denial, same-device bind-mount testing and the named distribution matrix remain open for the revised implementation. A trusted kernel and operator-controlled tree are required, kernel I/O deadlines remain cooperative, and internal consistency and manifest digest matching do not establish source truth or custody.
+
 ## Next actionable task
 
-Review M05-B, then authorize M06 to expose the existing verification outcomes through the CLI. Specify safe configuration and exit dispositions, exercise valid complete and incomplete captures, unsupported input and integrity failure, and verify stdout/stderr separation. Keep M07 publication and recovery behind the evidence engine gate.
+Review and approve the M05-B-R1 patch and verifier profile amendment. After separate M06 authorization, expose the existing verification outcomes through the CLI and exercise the acceptance criteria in the roadmap. Keep M07 publication and recovery behind the evidence engine gate.

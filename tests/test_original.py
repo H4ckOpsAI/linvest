@@ -122,19 +122,139 @@ def test_shared_objects_separate_provenance(case):
 
 
 def test_successful_empty(case):
-    old = case.blob()
+    old = case.blob(2)
     empty = hashlib.sha256(b"").hexdigest()
     (old.parent / empty).write_bytes(b"")
     old.unlink()
-    case.manifest["artifacts"][0].update(
+    case.manifest["artifacts"][2].update(
         length=0, path="raw/sha256/" + empty, sha256=empty
     )
-    case.manifest["attempts"][0]["scopes"][0]["observed"][0]["count"] = 0
+    case.manifest["attempts"][2]["scopes"][0]["observed"][0]["count"] = 0
     case.save()
     result = case.verify()
     assert result.disposition == "valid_complete"
-    assert result.snapshot.resolve("p", 0, 0) == b""
-    assert result.coverage[1].coverage == "complete"
+    assert result.snapshot.resolve("s", 0, 0) == b""
+    assert result.coverage[3].coverage == "complete"
+
+    case.analysis["manifest_sha256"] = result.manifest_sha256
+    payload = case.analysis["payload"]
+    raw_refs = [{"artifact_id": "s", "offset": 0, "length": 0}]
+    payload["records"][2].update(fields={"members": []}, raw_refs=raw_refs)
+    payload["entities"][2]["attributes"] = {}
+    payload["diagnostics"].append(
+        {
+            "code": "field_unknown",
+            "scope_ref": {
+                "slot_id": "static",
+                "attempt_id": "as",
+                "scope_id": "selected",
+            },
+            "raw_refs": raw_refs,
+        }
+    )
+    assert (
+        validate_analysis(
+            result.snapshot, json.dumps(case.analysis).encode()
+        ).disposition
+        == "valid"
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "coverage", "completeness", "expected"),
+    [
+        ("success", "partial", "complete", "valid_complete"),
+        ("success", "complete", "truncated", "valid_complete"),
+        ("failed", "complete", "complete", "valid_complete"),
+        ("timed_out", "unknown", "complete", "valid_complete"),
+        ("failed", "unknown", "unknown", "valid_complete"),
+        ("failed", "unavailable", "complete", "semantic.unavailable_artifact"),
+    ],
+)
+def test_scope_and_artifact_completeness_are_independent(
+    case, status, coverage, completeness, expected
+):
+    attempt = case.manifest["attempts"][0]
+    attempt.update(
+        status=status,
+        reasons={"failed": ["read_error"], "timed_out": ["time_limit"]}.get(status, []),
+    )
+    scope = attempt["scopes"][0]
+    scope.update(
+        coverage=coverage,
+        reasons={
+            "partial": ["byte_limit"],
+            "unknown": ["source_changed"],
+            "unavailable": ["read_error"],
+        }.get(coverage, []),
+    )
+    if coverage == "unavailable":
+        scope["observed"].clear()
+    artifact = case.manifest["artifacts"][0]
+    artifact.update(completeness=completeness)
+    if completeness == "truncated":
+        artifact.update(source_offset=0, reasons=["byte_limit"])
+    elif completeness == "unknown":
+        artifact.update(reasons=["source_changed"])
+        scope["observed"].clear()
+    case.save()
+    result = case.verify()
+    if expected == "valid_complete":
+        assert result.disposition == expected
+        assert (result.coverage[1].attempt_status, result.coverage[1].coverage) == (
+            status,
+            coverage,
+        )
+    else:
+        assert result.diagnostics[0].code == expected
+
+
+def test_unavailable_scope_can_retain_attempted_stderr(case):
+    attempt = case.manifest["attempts"][0]
+    attempt.update(status="failed", reasons=["permission_denied"])
+    scope = attempt["scopes"][0]
+    observed = scope["observed"]
+    scope.update(coverage="unavailable", observed=[], reasons=["permission_denied"])
+    data = b"fixture permission denied\n"
+    digest = hashlib.sha256(data).hexdigest()
+    old = case.blob()
+    old.unlink()
+    old.with_name(digest).write_bytes(data)
+    case.manifest["artifacts"][0].update(
+        sha256=digest,
+        length=len(data),
+        path="raw/sha256/" + digest,
+        method="binary_stderr",
+        method_metadata={
+            "executable": "fixture",
+            "arguments": [],
+            "exit_disposition": "failed",
+            "stream": "stderr",
+        },
+    )
+    case.save()
+    result = case.verify()
+    assert result.disposition == "valid_complete"
+    assert result.coverage[1].coverage == "unavailable"
+    assert result.snapshot.resolve("p", 0, len(data)) == data
+    case.analysis["manifest_sha256"] = result.manifest_sha256
+    case.analysis["payload"]["records"][0]["raw_refs"][0]["length"] = len(data)
+    case.analysis["payload"]["relationships"][0]["raw_refs"][0]["length"] = len(data)
+    assert (
+        validate_analysis(result.snapshot, json.dumps(case.analysis).encode())
+        .diagnostics[0]
+        .code
+        == "analysis.coverage"
+    )
+
+    scope["observed"] = observed
+    case.save()
+    assert case.verify().diagnostics[0].code == "semantic.unavailable_extent"
+
+    scope["observed"] = []
+    attempt["status"] = "skipped"
+    case.save()
+    assert case.verify().diagnostics[0].code == "semantic.skipped_artifact"
 
 
 def test_partial_retained_on_timeout(case):
@@ -181,6 +301,11 @@ def test_partial_retained_on_timeout(case):
             "semantic.skipped_scope",
         ),
         (("attempts", 0, "scopes", 0, "observed"), [], "semantic.observed_extent"),
+        (
+            ("attempts", 0, "scopes", 0, "observed"),
+            [{"count": 0}],
+            "semantic.observed_extent",
+        ),
         (
             ("attempts", 0, "scopes", 0, "coverage"),
             "partial",

@@ -94,6 +94,7 @@ class Entries:
     remaining: int
 
     def check(self, fd: int, expected: set[str], budget: Budget) -> None:
+        """Enumerate the pinned parent used for subsequent child opens."""
         found: set[str] = set()
         with os.scandir(fd) as entries:
             for item in entries:

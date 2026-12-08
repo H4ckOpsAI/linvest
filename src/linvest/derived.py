@@ -146,8 +146,11 @@ def _validate(doc: Document, snapshot: Snapshot, budget: Budget) -> None:
     entity_records = {
         key: line.links(row["record_refs"], records) for key, row in entities.items()
     }
-    for row in entities.values():
+    unresolved_identities = set()
+    for key, row in entities.items():
         _unknown_fields(row, ("identity", "attributes"))
+        if any(path.startswith("/identity/") for path in row.get("field_reasons", {})):
+            unresolved_identities.add(key)
         identity = row["identity"]
         if "capture_id" in identity:
             require(identity["capture_id"] == doc["capture_id"], "analysis.identity")
@@ -173,13 +176,14 @@ def _validate(doc: Document, snapshot: Snapshot, budget: Budget) -> None:
             line.supported(citations, record_ids, raw) == citations,
             "reference.unsupported_extent",
         )
+        positive = {ref for ref in citations if ref[2] > 0}
         for endpoint in ("source_entity", "target_entity"):
             entity = row[endpoint]
             require(
                 entity in entities
-                and None not in entities[entity]["identity"].values()
+                and entity not in unresolved_identities
                 and bool(
-                    line.supported(citations, record_ids & entity_records[entity], raw)
+                    line.supported(positive, record_ids & entity_records[entity], raw)
                 ),
                 "reference.endpoint",
             )
@@ -251,16 +255,15 @@ def _validate(doc: Document, snapshot: Snapshot, budget: Budget) -> None:
         )
         matched.add(eid)
         citations = line.raw(row["raw_refs"])
+        positive = {ref for ref in citations if ref[2] > 0}
+        require(bool(positive), "reference.finding_support")
         for edge in row["relationship_refs"]:
             require(
-                bool(line.supported(citations, edge_records[edge], raw)),
+                bool(line.supported(positive, edge_records[edge], raw)),
                 "reference.finding_support",
             )
-        if row["strength"] == "corroborated":
-            require(
-                len({artifacts[aid].source for aid, _, _ in citations}) > 1,
-                "analysis.corroboration",
-            )
+        # V1 locators, digests and acquisition identities cannot establish independence.
+        require(row["strength"] != "corroborated", "analysis.corroboration")
         require(
             line.supported(citations, evaluated_records[eid], raw) == citations,
             "reference.unsupported_extent",

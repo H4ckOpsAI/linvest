@@ -77,6 +77,10 @@ def validate_manifest(doc: Document, budget: Budget) -> tuple[Coverage, ...]:
                 require(not scope["observed"], "semantic.unavailable_extent")
             if state in ("complete", "partial"):
                 require(bool(scope["observed"]), "semantic.observed_extent")
+            require(
+                all(observed.keys() != {"count"} for observed in scope["observed"]),
+                "semantic.observed_extent",
+            )
             by_scope[aid, sid] = state
             coverage.append(
                 Coverage(
@@ -104,7 +108,11 @@ def validate_manifest(doc: Document, budget: Budget) -> tuple[Coverage, ...]:
         require(aid in attempts, "semantic.attempt")
         require((aid, sid) in by_scope, "semantic.artifact_scope")
         require(attempts[aid]["status"] != "skipped", "semantic.skipped_artifact")
-        require(by_scope[aid, sid] != "unavailable", "semantic.unavailable_artifact")
+        # An attempted read can capture a diagnostic stream without inspecting the selector.
+        require(
+            by_scope[aid, sid] != "unavailable" or row["method"] == "binary_stderr",
+            "semantic.unavailable_artifact",
+        )
         require(row["path"] == "raw/sha256/" + digest, "filesystem.artifact_path")
         causes(row, row["completeness"] != "complete")
         if row["completeness"] == "truncated":

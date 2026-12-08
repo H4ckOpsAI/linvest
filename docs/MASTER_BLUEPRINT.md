@@ -28,6 +28,19 @@ Live reads have side effects such as cache activity, audit events and resource u
 
 The maintainer authorized the executable evidence contract against dd3d8c6. Python 3.11+ package metadata, local JSON Schema Draft 2020-12 validation, separate semantic checks and immutable bounded byte snapshots implement the approved decisions. The linked wire profile defines concrete field shapes, independent version checks, byte and work budgets, and the initial Linux filesystem boundary. These choices instantiate v1.0. The approved logical model and historical decisions stand. Filesystem and distribution qualification remain separate gates. [Executable contract and API](M05B_Verification.md)
 
+### M05-B-R1 verifier profile amendment
+
+The maintainer authorized the correction round on `review/m05b-evidence-engine` at `c90bf7a`. The amended verifier profile is pending maintainer acceptance. D04, D06, D07 and D10 retain their approved meanings. This amendment changes the admissibility of some v1.0 documents without changing their schema shapes, version identifiers, status meanings or fixture bytes.
+
+| Prior verifier behavior | Amended v1.0 validation and compatibility |
+|---|---|
+| Distinct display locators admitted `corroborated`. | Withhold `corroborated` for all v1.0 input. V1.0 lacks trusted, claim-specific source independence. Existing analyses using that classification need a new, justified analysis with an admissible strength. |
+| Empty extents could satisfy positive byte lineage. Endpoint identity validation checked only top-level identity values. | Require positive-length support for findings, each relationship endpoint and each relationship a finding cites. Definitive relationships require resolved identities, including nested identity values. Empty artifacts, diagnostic and record citations, and supplementary empty ranges remain representable. |
+| A count could stand alone as an observed extent, and unavailable scopes rejected all artifact descriptors. | Counts describe a selector or extent and must accompany its metadata. An attempted unavailable scope may retain a separately identified binary stderr stream for diagnostics. That stream confers no coverage. |
+| Some lookups walked the bundle-relative path again after directory enumeration. | Open each child from the descriptor of its enumerated parent. Keep the read-only flags, type, metadata, closure, length and digest checks. This changes no intended bundle layout. |
+
+Any future acceptance of `corroborated` requires a reviewed provenance and trust contract. The operator transfer workflow creates a private verifier-owned copy and retains fail-closed opens on that copy. [Verifier profile and regression review](M05B_Verification.md)
+
 ## Reconciliation with design history
 
 | Design record | Carried forward | Superseded or narrowed for this release sequence |

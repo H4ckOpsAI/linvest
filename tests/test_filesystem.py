@@ -1,5 +1,6 @@
 import errno
 import os
+import shutil
 import stat
 
 import pytest
@@ -196,6 +197,138 @@ def test_pinned_inode_during_replacement(case, monkeypatch):
     monkeypatch.setattr(fs.os, "open", race)
     assert case.verify().diagnostics[0].code == "filesystem.changed"
     assert changed
+
+
+@pytest.mark.parametrize("member", ["raw", "raw/sha256"])
+def test_child_opens_use_the_enumerated_directory_after_replacement(
+    case, member, monkeypatch
+):
+    path = case.root / member
+    moved = case.root.parent / "displaced"
+    parent_stat = path.stat()
+    expected = {"sha256"} if member == "raw" else {case.blob(i).name for i in range(3)}
+    check = fs.Entries.check
+    open_at = fs._open
+    child_lookups = []
+    before = set(os.listdir("/proc/self/fd"))
+
+    def replace_after_enumeration(entries, fd, names, budget):
+        check(entries, fd, names, budget)
+        if names == expected:
+            assert os.fstat(fd).st_ino == parent_stat.st_ino
+            path.rename(moved)
+            path.mkdir()
+
+    def record_parent(fd, name, flags):
+        if name in expected:
+            child_lookups.append((name, os.fstat(fd).st_ino))
+        return open_at(fd, name, flags)
+
+    with monkeypatch.context() as m:
+        m.setattr(fs.Entries, "check", replace_after_enumeration)
+        m.setattr(fs, "_open", record_parent)
+        result = case.verify()
+    assert set(child_lookups) == {(name, parent_stat.st_ino) for name in expected}
+    assert result.diagnostics[0].code == "filesystem.changed"
+    assert result.snapshot is None
+    assert set(os.listdir("/proc/self/fd")) == before
+    path.rmdir()
+    moved.rename(path)
+    assert case.verify().disposition == "valid_complete"
+
+
+def test_same_size_blob_mutation_during_read(case, monkeypatch):
+    path = case.blob()
+    before = path.stat()
+    read = os.read
+    changed = False
+
+    def change_after_read(fd, size):
+        nonlocal changed
+        data = read(fd, size)
+        if not changed and os.fstat(fd).st_ino == before.st_ino:
+            path.write_bytes(data.upper())
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns - 1_000_000_000))
+            changed = True
+        return data
+
+    monkeypatch.setattr(fs.os, "read", change_after_read)
+    result = case.verify()
+    assert changed
+    assert path.stat().st_size == before.st_size
+    assert result.diagnostics[0].code == "filesystem.changed"
+    assert result.snapshot is None
+
+
+def test_import_into_verifier_owned_private_directory(case):
+    # The source is the known, admitted synthetic closure. Each destination is new.
+    reference = next(
+        digest
+        for digest, name in (
+            line.split("  ")
+            for line in (FIXTURES / "SHA256SUMS").read_text().splitlines()
+        )
+        if name == "bundle-demo/manifest.json"
+    )
+    private = case.root.parent / "private"
+    private.mkdir(mode=0o700)
+    destination = private / case.root.name
+    for directory in (destination, destination / "raw", destination / "raw/sha256"):
+        directory.mkdir(mode=0o700)
+    for source in (case.manifest_path, *(case.blob(i) for i in range(3))):
+        target = destination / source.relative_to(case.root)
+        with (
+            source.open("rb") as incoming,
+            os.fdopen(
+                os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
+            ) as outgoing,
+        ):
+            shutil.copyfileobj(incoming, outgoing)
+
+    for path in (private, destination, *destination.rglob("*")):
+        info = path.stat()
+        assert info.st_uid == os.geteuid()
+        assert stat.S_IMODE(info.st_mode) == (0o700 if path.is_dir() else 0o600)
+        if path.is_file():
+            assert info.st_nlink == 1
+    fd = os.open(private, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        result = verify_bundle(fd, destination.name, expected_manifest_sha256=reference)
+    finally:
+        os.close(fd)
+    assert result.disposition == "valid_complete"
+    assert result.authenticity_reference == "matched"
+    assert result.snapshot.resolve("p", 0, 2) == b"41"
+
+
+@pytest.mark.parametrize("denied", ["directory", "file"])
+def test_no_read_fallback_when_noatime_permission_is_denied(case, denied, monkeypatch):
+    open_at = fs._open
+    reopen = os.open
+    attempts = []
+
+    def open_directory(fd, name, flags):
+        if name == "raw" and denied == "directory":
+            attempts.append(flags)
+            raise PermissionError(errno.EPERM, "fixture ownership denial")
+        return open_at(fd, name, flags)
+
+    def open_file(name, flags, *args, **kwargs):
+        if (
+            isinstance(name, str)
+            and name.startswith("/proc/self/fd/")
+            and denied == "file"
+        ):
+            attempts.append(flags)
+            raise PermissionError(errno.EPERM, "fixture ownership denial")
+        return reopen(name, flags, *args, **kwargs)
+
+    monkeypatch.setattr(fs, "_open", open_directory)
+    monkeypatch.setattr(fs.os, "open", open_file)
+    result = case.verify()
+    assert result.diagnostics[0].code == "filesystem.access"
+    assert result.snapshot is None
+    assert len(attempts) == 1 and attempts[0] & os.O_NOATIME
 
 
 def test_visibility_at_publication_boundary(case):

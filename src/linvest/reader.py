@@ -127,12 +127,10 @@ def verify_bundle(
             objects = {}
             with directory(root, "raw") as raw:
                 entries.check(raw, {"sha256"}, budget)
-                with directory(root, "raw/sha256") as blobs:
+                with directory(raw, "sha256") as blobs:
                     entries.check(blobs, set(sizes), budget)
                     for key, size in sizes.items():
-                        content, actual = read_regular(
-                            root, "raw/sha256/" + key, budget, length=size
-                        )
+                        content, actual = read_regular(blobs, key, budget, length=size)
                         require(key == actual, "integrity.digest")
                         objects[key] = content
         budget.tick()
