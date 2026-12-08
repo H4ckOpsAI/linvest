@@ -78,6 +78,14 @@ requires working secure opens, directory synchronization and atomic no-replace
 rename. This narrower writer profile addresses publication durability.
 The reader retains its approved filesystem profile. [Persistence specification](M07_Persistence.md)
 
+M07-R1 records historical acquisition limits separately from the current
+recovery budget, accounts for the independent original publication copy, and
+requires cumulative coordinator accounting and explicit derived sync
+dispositions. The correction uses the existing evidence and metadata ceilings
+and retains the original, derived and checkpoint formats. D01, D02, D04, D06
+and D07 retain their approved meanings. Maintainer disposition is pending
+final M07 review. [Persistence accounting and recovery](M07_Persistence.md#accounting-and-security-boundary)
+
 The maintainer requires measurable improvements to investigation workflows.
 Priorities are cross-domain correlation, explicit coverage and detection
 eligibility, byte-traceable findings, contradiction-aware reasoning, repeatable

@@ -61,17 +61,27 @@ def require(condition: bool, code: str, location: str = "") -> None:
 
 
 class Budget:
-    def __init__(self, limits: Limits) -> None:
+    def __init__(self, limits: Limits, parent: Budget | None = None) -> None:
         self.limits = limits
-        self.deadline = time.monotonic() + limits.seconds
+        self.parent = parent
+        self.deadline: float = (
+            time.monotonic() + limits.seconds if parent is None else parent.deadline
+        )
         self.remaining = limits.work
         self.references = 0
         self.records = 0
 
     def tick(self, cost: int = 1) -> None:
+        if self.parent is not None:
+            self.parent.tick(cost)
         self.remaining -= cost
         require(self.remaining >= 0, "limit.work")
-        require(time.monotonic() <= self.deadline, "limit.time")
+        if self.parent is None:
+            require(time.monotonic() <= self.deadline, "limit.time")
+
+    def phase(self) -> Budget:
+        """Start fresh document counters under the same work and time budget."""
+        return Budget(self.limits, self)
 
     def refs(self, number: int) -> None:
         self.references += number

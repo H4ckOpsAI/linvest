@@ -26,7 +26,7 @@ from .contract import (
 )
 from .filesystem import read_regular
 from .original import validate_manifest
-from .reader import Snapshot, verify_bundle
+from .reader import Snapshot, _verify_bundle
 
 HEX = re.compile("[a-f0-9]{32}")
 DIGEST = re.compile("[a-f0-9]{64}")
@@ -55,9 +55,9 @@ class Publication:
 
 
 def verified(
-    parent: int, name: str, limits: Limits, digest: str | None = None
+    parent: int, name: str, budget: Budget, digest: str | None = None
 ) -> Snapshot:
-    result = verify_bundle(parent, name, limits=limits, expected_manifest_sha256=digest)
+    result = _verify_bundle(parent, name, budget.phase(), digest)
     if result.snapshot is None:
         raise Rejected(result.diagnostics[0].code)
     return result.snapshot
@@ -83,6 +83,7 @@ class Checkpoint:
 
     @classmethod
     def parse(cls, data: bytes, stage: str, budget: Budget) -> Checkpoint:
+        budget = budget.phase()
         doc = decode(data, budget)
         require(
             type(doc.get("version")) is int and doc["version"] == 1,
@@ -115,19 +116,36 @@ class Checkpoint:
             ),
             "checkpoint.fields",
         )
-        # Stored ceilings can only restrict the independent operator/reader ceilings.
-        local = Budget(
-            Limits(
-                **{
-                    f.name: min(values[f.name], getattr(budget.limits, f.name))
-                    for f in fields(Limits)
-                }
-            )
-        )
-        require(len(data) <= local.limits.metadata_bytes, "limit.metadata")
-        structure(manifest, "manifest", local)
-        validate_manifest(manifest, local)
+        structure(manifest, "manifest", budget)
+        validate_manifest(manifest, budget)
         synthetic.validate_profile(manifest, active, stage, limits)
+        # Historical acquisition admission includes the full pending stream,
+        # even for a dedup hit. Recovery bytes and work use the current budget.
+        retained: dict[str, int] = {}
+        logical = 0
+        acquisition = manifest["context"]["limits"]
+        for count, row in enumerate(manifest["artifacts"], 1):
+            budget.tick()
+            size, key = row["length"], row["sha256"]
+            logical += size
+            require(
+                size
+                <= min(acquisition["artifact_bytes"], acquisition["attempt_bytes"]),
+                "checkpoint.acquisition_artifact",
+            )
+            require(
+                logical <= acquisition["run_bytes"], "checkpoint.acquisition_logical"
+            )
+            require(
+                sum(retained.values()) + size <= limits.physical_bytes,
+                "checkpoint.acquisition_physical",
+            )
+            require(count <= limits.records, "checkpoint.acquisition_records")
+            retained[key] = size
+            require(
+                len(retained) + 4 <= limits.directory_entries,
+                "checkpoint.acquisition_entries",
+            )
         require(not sealed or active is None, "checkpoint.active")
         if not sealed:
             require(manifest["state"] == "incomplete", "checkpoint.phase")
@@ -135,13 +153,20 @@ class Checkpoint:
                 r["attempt_id"] for r in manifest["attempts"] if r["status"] == "failed"
             ]
             require(failed == ([active] if active else []), "checkpoint.active")
-        budget.tick(local.limits.work - local.remaining)
+        budget.tick()
         return cls(manifest, limits, active, sealed)
 
 
 class Transaction:
     def __init__(
-        self, stage: str, root: int, tmp: int, blobs: int, bundles: int, budget: Budget
+        self,
+        stage: str,
+        root: int,
+        tmp: int,
+        blobs: int,
+        bundles: int,
+        budget: Budget,
+        entered_ns: int,
     ) -> None:
         self.stage, self.root, self.tmp, self.blobs, self.bundles = (
             stage,
@@ -152,12 +177,13 @@ class Transaction:
         )
         self.budget = budget
         self.state: Checkpoint
-        self.entered_ns = time.monotonic_ns()
+        self.entered_ns = entered_ns
         self.remaining_entries = budget.limits.directory_entries
         self.transfer_open = False
         self.pending_peak = 0
         self.started = 0.0
         self.checkpoint_failed = False
+        self.staged_temporary: set[str] = set()
 
     def commit(self, state: Checkpoint) -> None:
         require(not self.checkpoint_failed, "checkpoint.reopen_required")
@@ -166,11 +192,13 @@ class Transaction:
         temp = "checkpoint-" + storage.token()
         self.checkpoint_failed = True
         storage.store_file(self.tmp, temp, data, self.budget)
+        self.budget.tick()
         os.replace(temp, "checkpoint.json", src_dir_fd=self.tmp, dst_dir_fd=self.root)
         os.fsync(self.root)
         os.fsync(self.tmp)
         self.state = checked
         self.checkpoint_failed = False
+        self.budget.tick(0)
 
     def start(self, slot: str, retry_of: str | None = None) -> str:
         state = self.state
@@ -340,6 +368,7 @@ class Transaction:
         sizes = {a["sha256"]: a["length"] for a in self.state.manifest["artifacts"]}
         result = {}
         for key, size in sizes.items():
+            self.budget.tick()
             storage.private_size(self.blobs, key)
             data, actual = read_regular(self.blobs, key, self.budget, length=size)
             require(actual == key, "integrity.digest")
@@ -361,14 +390,17 @@ class Transaction:
         require(self.names(self.root) == expected, "filesystem.unexpected")
         with storage.folder(self.root, "raw") as raw:
             require(self.names(raw) == {"sha256"}, "filesystem.unexpected")
-        total = 0
+        retained = 0
         for key in self.names(self.blobs):
             require(DIGEST.fullmatch(key) is not None, "filesystem.unexpected")
             size = storage.private_size(self.blobs, key)
             require(size <= budget.limits.artifact_bytes, "limit.artifact")
-            total += size
-        meta = 0
-        for key in self.names(self.tmp):
+            retained += size
+            require(retained <= budget.limits.physical_bytes, "limit.physical")
+        pending_metadata = 0
+        pending_evidence = 0
+        self.staged_temporary = self.names(self.tmp)
+        for key in self.staged_temporary:
             if key == self.state.manifest["bundle_id"] and self.state.sealed:
                 continue  # Inspected at fixed depth before cleanup.
             require(
@@ -377,12 +409,18 @@ class Transaction:
             )
             size = storage.private_size(self.tmp, key)
             if key.startswith("checkpoint-"):
-                meta += size
+                pending_metadata += size
+                require(
+                    pending_metadata <= budget.limits.metadata_bytes, "limit.metadata"
+                )
             else:
                 require(size <= budget.limits.artifact_bytes, "limit.artifact")
-                total += size
-        require(meta <= budget.limits.metadata_bytes, "limit.metadata")
-        require(total <= budget.limits.physical_bytes, "limit.physical")
+                pending_evidence += size
+                require(
+                    retained + pending_evidence <= budget.limits.physical_bytes,
+                    "limit.physical",
+                )
+        budget.tick(0)
 
     def discard_candidate(self, name: str, objects: dict[str, bytes]) -> None:
         """Only the known candidate grammar and bounded files can be removed."""
@@ -412,29 +450,38 @@ class Transaction:
                             for key in keys:
                                 self.budget.tick()
                                 os.unlink(key, dir_fd=blobs)
+                        self.budget.tick()
                         os.rmdir("sha256", dir_fd=raw)
+                self.budget.tick()
                 os.rmdir("raw", dir_fd=candidate)
             if "manifest.json" in names:
+                self.budget.tick()
                 os.unlink("manifest.json", dir_fd=candidate)
+        self.budget.tick()
         os.rmdir(name, dir_fd=self.tmp)
         os.fsync(self.tmp)
 
-    def publish(self, *, recovery: bool = False) -> Publication:
+    def publish(
+        self, *, recovery: bool = False, objects: dict[str, bytes] | None = None
+    ) -> Publication:
         state, budget = self.state, self.budget
         require(state.sealed, "checkpoint.phase")
         manifest = deterministic_bytes(state.manifest)
         digest, name = sha(manifest), state.manifest["bundle_id"]
-        objects = self.closure()
+        if objects is None:
+            objects = self.closure()
+        require(len(manifest) <= budget.limits.metadata_bytes, "limit.metadata")
         if recovery:
             # Recovery can bind only an exact, privately held, verified original.
             try:
                 # A successful rename consumed the entire candidate name.
                 require(
-                    name not in self.names(self.tmp),
+                    name not in self.staged_temporary,
                     "publication.collision",
                 )
-                verified(self.bundles, name, budget.limits, digest)
+                verified(self.bundles, name, budget, digest)
                 with storage.folder(self.bundles, name) as root:
+                    budget.tick()
                     storage.sync_private_file(root, "manifest.json")
                     with storage.folder(root, "raw") as raw:
                         with storage.folder(raw, "sha256") as blobs:
@@ -444,9 +491,11 @@ class Transaction:
                             os.fsync(blobs)
                         os.fsync(raw)
                     os.fsync(root)
-            except (Rejected, OSError) as error:
+            except (Rejected, OSError, KeyboardInterrupt) as error:
                 raise Rejected("publication.existing_unconfirmed") from error
         else:
+            require(not _exists(self.bundles, name), "publication.collision")
+            budget.tick()
             storage.mkdir(self.tmp, name)
             with storage.folder(self.tmp, name) as candidate:
                 storage.mkdir(candidate, "raw")
@@ -459,7 +508,7 @@ class Transaction:
                     os.fsync(raw)
                 storage.store_file(candidate, "manifest.json", manifest, budget)
                 os.fsync(candidate)
-            verified(self.tmp, name, budget.limits, digest)
+            verified(self.tmp, name, budget, digest)
             budget.tick()
             try:
                 storage.rename_new(self.tmp, name, self.bundles, name)
@@ -469,7 +518,7 @@ class Transaction:
                 # A failure can arrive after the kernel made the name visible.
                 try:
                     with storage.folder(self.bundles, name):
-                        verified(self.bundles, name, budget.limits, digest)
+                        verified(self.bundles, name, budget, digest)
                 except FileNotFoundError:
                     raise Rejected("publication.rename_failed") from None
                 except (Rejected, OSError):
@@ -508,9 +557,11 @@ class Transaction:
 def transaction(
     case: int, stage: str, *, create: bool, limits: Limits = DEFAULT_LIMITS
 ) -> Iterator[Transaction]:
+    entered_ns = time.monotonic_ns()
+    budget = Budget(limits)
     require(HEX.fullmatch(stage) is not None, "path.syntax")
     storage.check_case(case)
-    budget = Budget(limits)
+    budget.tick()
     name = ".stage-" + stage
     if create:
         storage.mkdir(case, name)
@@ -527,7 +578,7 @@ def transaction(
             storage.mkdir(case, "bundles", shared=True)
         blobs = stack.enter_context(storage.folder(raw, "sha256"))
         bundles = stack.enter_context(storage.folder(case, "bundles"))
-        tx = Transaction(stage, root, tmp, blobs, bundles, budget)
+        tx = Transaction(stage, root, tmp, blobs, bundles, budget, entered_ns)
         if create:
             tx.commit(
                 Checkpoint(
@@ -547,38 +598,39 @@ def transaction(
             tx.inspect_stage()
             # Retry interrupted directory fsyncs before relying on the checkpoint.
             for fd in (blobs, raw, tmp, root, case):
+                budget.tick()
                 os.fsync(fd)
+            budget.tick(0)
         yield tx
+
+
+def _exists(parent: int, name: str) -> bool:
+    try:
+        os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def recover(case: int, stage: str, limits: Limits = DEFAULT_LIMITS) -> Publication:
     with transaction(case, stage, create=False, limits=limits) as tx:
         previously_sealed = tx.state.sealed
         name = tx.state.manifest["bundle_id"]
-        try:
-            os.stat(name, dir_fd=tx.bundles, follow_symlinks=False)
-        except FileNotFoundError:
-            exists = False
-        else:
-            exists = True
+        exists = _exists(tx.bundles, name)
         if exists and not previously_sealed:
             raise Rejected("publication.collision")
+        objects = tx.closure()
         if not exists:
-            objects = tx.closure()
-            # Preflight checked type, ownership, size and grammar of pending files.
-            # Remove them under the exclusive lock before allocating a new checkpoint.
-            for pending in tx.names(tx.tmp):
-                if pending != name:
-                    os.unlink(pending, dir_fd=tx.tmp)
+            if name in tx.staged_temporary:
+                tx.discard_candidate(name, objects)
+            # Candidate preflight and committed closure verification must succeed
+            # before removing any pending transfers or checkpoint snapshots.
+            for pending in tx.staged_temporary - {name}:
+                tx.budget.tick()
+                os.unlink(pending, dir_fd=tx.tmp)
+            tx.budget.tick()
             os.fsync(tx.tmp)
-            if previously_sealed:
-                try:
-                    with storage.folder(tx.tmp, name):
-                        pass
-                except FileNotFoundError:
-                    pass
-                else:
-                    tx.discard_candidate(name, objects)
+            tx.budget.tick(0)
             if not previously_sealed:
                 tx.seal("interrupted")
             elif tx.state.manifest["state"] == "complete":
@@ -593,7 +645,7 @@ def recover(case: int, stage: str, limits: Limits = DEFAULT_LIMITS) -> Publicati
                     ),
                 )
                 tx.commit(Checkpoint(manifest, tx.state.limits, sealed=True))
-        return tx.publish(recovery=exists)
+        return tx.publish(recovery=exists, objects=objects)
 
 
 def capture(

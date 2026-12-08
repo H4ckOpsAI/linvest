@@ -78,7 +78,17 @@ def verify_bundle(
     limits: Limits = DEFAULT_LIMITS,
 ) -> Verification:
     """Verify one canonical bundle child of an operator-selected, pinned parent."""
-    budget = Budget(limits)
+    return _verify_bundle(
+        parent_fd, bundle_id, Budget(limits), expected_manifest_sha256
+    )
+
+
+def _verify_bundle(
+    parent_fd: int,
+    bundle_id: str,
+    budget: Budget,
+    expected_manifest_sha256: str | None,
+) -> Verification:
     result = Verification(
         authenticity_reference="unchecked"
         if expected_manifest_sha256 is not None
@@ -95,7 +105,7 @@ def verify_bundle(
                 "reference.digest_format",
             )
         check_parent(parent_fd)
-        entries = Entries(limits.directory_entries)
+        entries = Entries(budget.limits.directory_entries)
         with directory(parent_fd, bundle_id) as root:
             entries.check(root, {"manifest.json", "raw"}, budget)
             data, digest = read_regular(root, "manifest.json", budget)

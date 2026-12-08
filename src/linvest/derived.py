@@ -284,7 +284,12 @@ def validate_analysis(
     snapshot: Snapshot, data: bytes, *, limits: Limits = DEFAULT_LIMITS
 ) -> AnalysisValidation:
     """Validate exact analysis JSON against the snapshot returned by verify_bundle."""
-    budget = Budget(limits)
+    return _validate_analysis(snapshot, data, Budget(limits))
+
+
+def _validate_analysis(
+    snapshot: Snapshot, data: bytes, budget: Budget
+) -> AnalysisValidation:
     structural = "unchecked"
     try:
         doc = decode(data, budget)

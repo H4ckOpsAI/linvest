@@ -851,3 +851,333 @@ def test_no_space_to_record_error_retains_last_checkpoint(workspace, monkeypatch
             not body["sealed"] and body["active"] and not body["manifest"]["artifacts"]
         )
         assert p.recover(case, STAGE).objects == 0
+
+
+def test_publication_bytes_are_separate_from_dedup_admission(workspace):
+    with opened(workspace) as case:
+        pub = p.capture(case, STAGE, Limits(physical_bytes=99), retry_static=True)
+        # Recovery admits the present closure, not the historical retry reservation.
+        recovered = p.recover(case, STAGE, Limits(physical_bytes=82))
+    assert recovered.disposition == "existing_synced"
+    final = workspace / "bundles" / pub.bundle_id
+    staged_bytes = sum(
+        f.stat().st_size for f in (stage(workspace) / "raw/sha256").iterdir()
+    )
+    copy_bytes = sum(f.stat().st_size for f in (final / "raw/sha256").iterdir())
+    metadata = (
+        checkpoint(workspace).stat().st_size + (final / "manifest.json").stat().st_size
+    )
+    assert staged_bytes == copy_bytes == pub.physical_bytes == 82
+    assert pub.pending_peak_bytes == 34 and pub.logical_bytes == 99
+    assert metadata == pub.checkpoint_bytes + pub.manifest_bytes
+    assert staged_bytes + copy_bytes + metadata == sum(
+        f.stat().st_size for f in workspace.rglob("*") if f.is_file()
+    )
+    with opened(final.parent) as bundles:
+        assert verify_bundle(
+            bundles, final.name, limits=Limits(physical_bytes=82)
+        ).snapshot
+
+
+def test_recovery_current_residue_limit_and_historical_policy(workspace):
+    root = stage(workspace)
+    with opened(workspace) as case:
+        historical = Limits(physical_bytes=31, logical_bytes=31, seconds=1)
+        with begin(case, limits=historical) as tx:
+            emit(tx, tx.start("process"))
+        orphan = root / "raw/sha256" / ("0" * 64)
+        pending = root / "tmp" / ("object-" + "b" * 32)
+        for path, data in ((orphan, b"abcde"), (pending, b"12")):
+            path.touch(mode=0o600)
+            path.write_bytes(data)
+        before = checkpoint(workspace).read_bytes()
+        with pytest.raises(Rejected, match="limit.physical"):
+            p.recover(case, STAGE, Limits(physical_bytes=37))
+        assert checkpoint(workspace).read_bytes() == before and pending.exists()
+        pub = p.recover(case, STAGE, Limits(physical_bytes=38))
+    original = json.loads(before)["body"]
+    recovered = json.loads(checkpoint(workspace).read_bytes())["body"]
+    assert recovered["limits"] == original["limits"]
+    assert (
+        recovered["manifest"]["context"]["limits"]
+        == original["manifest"]["context"]["limits"]
+    )
+    assert pub.physical_bytes == 31
+    assert orphan.read_bytes() == b"abcde" and not pending.exists()
+    assert orphan.name not in admitted(workspace, pub).snapshot.objects
+
+
+def test_checkpoint_cannot_claim_impossible_historical_dedup_admission(workspace):
+    with opened(workspace) as case:
+        p.capture(case, STAGE, retry_static=True)
+        doc = json.loads(checkpoint(workspace).read_bytes())
+        doc["body"]["limits"]["physical_bytes"] = 82
+        doc["sha256"] = p.sha(deterministic_bytes(doc["body"]))
+        data = deterministic_bytes(doc)
+        checkpoint(workspace).write_bytes(data)
+        with pytest.raises(Rejected, match="checkpoint.acquisition_physical"):
+            p.recover(case, STAGE)
+    assert checkpoint(workspace).read_bytes() == data
+
+
+@pytest.mark.parametrize("err", [errno.ENOSPC, errno.EDQUOT])
+def test_candidate_write_exhaustion_preserves_committed_evidence(
+    workspace, monkeypatch, err
+):
+    write = os.write
+    with opened(workspace) as case, begin(case, limits=Limits(physical_bytes=31)) as tx:
+        emit(tx, tx.start("process"))
+        tx.seal("interrupted")
+        cp = checkpoint(workspace).read_bytes()
+
+        def exhaust(fd, data):
+            path = Path(os.readlink(f"/proc/self/fd/{fd}"))
+            if "bundle-" + STAGE in path.parts:
+                raise OSError(err, "injected candidate exhaustion")
+            return write(fd, data)
+
+        with monkeypatch.context() as m:
+            m.setattr(os, "write", exhaust)
+            with pytest.raises(OSError) as failure:
+                tx.publish()
+        assert failure.value.errno == err
+        assert checkpoint(workspace).read_bytes() == cp
+        assert not list((workspace / "bundles").iterdir())
+    with opened(workspace) as case:
+        pub = p.recover(case, STAGE, Limits(physical_bytes=31))
+    assert admitted(workspace, pub).snapshot.objects == {
+        p.sha(synthetic.STREAMS["process"]): synthetic.STREAMS["process"],
+    }
+
+
+@pytest.mark.parametrize(
+    "fault,exit_code,disposition,diagnostic",
+    [
+        ("before_rename", 130, "unconfirmed", "interrupted"),
+        ("candidate_late", 3, "unconfirmed", "limit.time"),
+        (
+            "after_rename_interrupt",
+            7,
+            "visible_sync_unconfirmed",
+            "publication.visible_sync_unconfirmed",
+        ),
+        (
+            "after_rename_io",
+            7,
+            "visible_sync_unconfirmed",
+            "publication.visible_sync_unconfirmed",
+        ),
+        (
+            "sync_interrupt",
+            7,
+            "visible_sync_unconfirmed",
+            "publication.visible_sync_unconfirmed",
+        ),
+        (
+            "sync_io",
+            7,
+            "visible_sync_unconfirmed",
+            "publication.visible_sync_unconfirmed",
+        ),
+        ("sync_late", 7, "published_synced", "publication.synced_deadline"),
+    ],
+)
+def test_replay_publication_boundary(
+    workspace, monkeypatch, capfd, fault, exit_code, disposition, diagnostic
+):
+    from linvest.cli import main
+
+    with opened(workspace) as case:
+        pub = p.capture(case, STAGE)
+    before = admitted(workspace, pub).snapshot
+    renamed = False
+    rename, sync, store = storage.rename_new, os.fsync, storage.store_file
+    replay_budget = None
+
+    def save(parent, name, data, budget):
+        nonlocal replay_budget
+        replay_budget = budget
+        store(parent, name, data, budget)
+
+    def move(*args):
+        nonlocal renamed
+        if fault == "before_rename":
+            raise KeyboardInterrupt
+        rename(*args)
+        renamed = True
+        if fault == "after_rename_interrupt":
+            raise KeyboardInterrupt
+        if fault == "after_rename_io":
+            raise OSError(errno.EIO, "injected")
+
+    def flush(fd):
+        if renamed and fault == "sync_interrupt":
+            raise KeyboardInterrupt
+        if renamed and fault == "sync_io":
+            raise OSError(errno.EIO, "injected")
+        sync(fd)
+        if (renamed and fault == "sync_late") or (
+            fault == "candidate_late"
+            and Path(os.readlink(f"/proc/self/fd/{fd}")).name.startswith(".replay-")
+        ):
+            replay_budget.deadline = -1
+
+    with monkeypatch.context() as m:
+        m.setattr(storage, "store_file", save)
+        m.setattr(storage, "rename_new", move)
+        m.setattr(os, "fsync", flush)
+        assert (
+            main(
+                ["replay", "--case", str(workspace), pub.bundle_id, "--format", "json"]
+            )
+            == exit_code
+        )
+    result = json.loads(capfd.readouterr().out)
+    assert (result["disposition"], result["diagnostic"]) == (disposition, diagnostic)
+    published = list((workspace / "analyses").iterdir())
+    if renamed:
+        assert [path.name for path in published] == [result["analysis_id"]]
+        assert (
+            json.loads((published[0] / "analysis.json").read_bytes())["manifest_sha256"]
+            == before.manifest_sha256
+        )
+        assert result["manifest_sha256"] == before.manifest_sha256
+    else:
+        assert not published
+    assert admitted(workspace, pub).snapshot == before
+
+
+def test_recovery_candidate_validation_charges_cumulative_work(workspace, monkeypatch):
+    verify = p.verified
+    work_before_verification = 0
+
+    def observe(parent, name, budget, digest):
+        nonlocal work_before_verification
+        work_before_verification = budget.limits.work - budget.remaining
+        return verify(parent, name, budget, digest)
+
+    for subcase in ("measure", "limited"):
+        path = workspace / subcase
+        path.mkdir(mode=0o700)
+        with opened(path) as case, begin(case) as tx:
+            emit(tx, tx.start("process"))
+            tx.seal("interrupted")
+    with monkeypatch.context() as m, opened(workspace / "measure") as case:
+        m.setattr(p, "verified", observe)
+        pub = p.recover(case, STAGE)
+        assert pub.coordinator_work_units > work_before_verification
+    with (
+        opened(workspace / "limited") as case,
+        pytest.raises(Rejected, match="limit.work"),
+    ):
+        p.recover(case, STAGE, Limits(work=work_before_verification + 1))
+    assert (stage(workspace / "limited") / "tmp" / pub.bundle_id).is_dir()
+    assert not list((workspace / "limited" / "bundles").iterdir())
+
+
+def test_recovery_late_directory_sync_stops_before_cleanup(workspace, monkeypatch):
+    sync, inspect = os.fsync, p.Transaction.inspect_stage
+    recovery_tx = None
+
+    def inspect_stage(self):
+        nonlocal recovery_tx
+        inspect(self)
+        recovery_tx = self
+
+    def flush(fd):
+        sync(fd)
+        if recovery_tx is not None and fd == recovery_tx.root:
+            recovery_tx.budget.deadline = -1
+
+    with opened(workspace) as case:
+        with begin(case) as tx:
+            emit(tx, tx.start("process"))
+        pending = stage(workspace) / "tmp" / ("object-" + "b" * 32)
+        pending.touch(mode=0o600)
+        before = checkpoint(workspace).read_bytes()
+        with monkeypatch.context() as m:
+            m.setattr(p.Transaction, "inspect_stage", inspect_stage)
+            m.setattr(os, "fsync", flush)
+            with pytest.raises(Rejected, match="limit.time"):
+                p.recover(case, STAGE)
+    assert checkpoint(workspace).read_bytes() == before and pending.exists()
+    assert not list((workspace / "bundles").iterdir())
+
+
+@pytest.mark.parametrize(
+    "damage",
+    ["unexpected", "symlink", "hardlink", "large_object", "large_manifest", "entries"],
+)
+def test_malformed_candidate_preserves_pending_and_committed_files(workspace, damage):
+    with opened(workspace) as case:
+        with begin(case) as tx:
+            emit(tx, tx.start("process"))
+            tx.seal("interrupted")
+        cp = checkpoint(workspace).read_bytes()
+        tmp = stage(workspace) / "tmp"
+        pending = tmp / ("checkpoint-" + "b" * 32)
+        pending.touch(mode=0o600)
+        pending.write_bytes(b"pending")
+        candidate = tmp / ("bundle-" + STAGE)
+        blobs = candidate / "raw/sha256"
+        for directory in (candidate, blobs.parent, blobs):
+            directory.mkdir(mode=0o700)
+        staged = next((stage(workspace) / "raw/sha256").iterdir())
+        copied = blobs / staged.name
+        sentinel = workspace / "sentinel"
+        sentinel.touch(mode=0o600)
+        sentinel.write_bytes(b"retain")
+        limits = Limits()
+        if damage == "unexpected":
+            (blobs / "unexpected").touch(mode=0o600)
+        elif damage == "symlink":
+            copied.symlink_to(sentinel)
+        elif damage == "hardlink":
+            os.link(sentinel, copied)
+        elif damage == "large_object":
+            copied.touch(mode=0o600)
+            copied.write_bytes(b"x" * 32)
+        elif damage == "large_manifest":
+            limits = Limits(metadata_bytes=len(cp))
+            manifest = candidate / "manifest.json"
+            manifest.touch(mode=0o600)
+            manifest.write_bytes(b"x" * (len(cp) + 1))
+        else:
+            limits = Limits(directory_entries=10)
+            for index in range(5):
+                (blobs / str(index)).touch(mode=0o600)
+        contents = set(candidate.rglob("*"))
+        with pytest.raises((Rejected, OSError)):
+            p.recover(case, STAGE, limits)
+        assert set(candidate.rglob("*")) == contents
+        assert pending.read_bytes() == b"pending"
+        assert checkpoint(workspace).read_bytes() == cp
+        assert staged.read_bytes() == synthetic.STREAMS["process"]
+        assert sentinel.read_bytes() == b"retain"
+        assert not list((workspace / "bundles").iterdir())
+
+
+def test_replay_validation_charges_original_verification_and_analysis(
+    workspace, monkeypatch
+):
+    import linvest.replay as replay_module
+
+    validate = replay_module._validate_analysis
+    work_before_analysis = 0
+
+    def observe(snapshot, data, budget):
+        nonlocal work_before_analysis
+        work_before_analysis = budget.limits.work - budget.parent.remaining
+        return validate(snapshot, data, budget)
+
+    with opened(workspace) as case:
+        pub = p.capture(case, STAGE)
+        with monkeypatch.context() as m:
+            m.setattr(replay_module, "_validate_analysis", observe)
+            first = replay(case, pub.bundle_id)
+        assert work_before_analysis > 0
+        with pytest.raises(Rejected, match="limit.work"):
+            replay(case, pub.bundle_id, Limits(work=work_before_analysis + 1))
+    assert [path.name for path in (workspace / "analyses").iterdir()] == [
+        first.analysis_id
+    ]

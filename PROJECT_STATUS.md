@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M07 implements Checkpoint 1 and is pending maintainer review.** The session started on clean `main` at `78759a5`, matching the local `origin/main`. The maintainer approved M06 and its fast-forward merge at that revision. M07 authorization covers coordinator-owned synthetic acquisition, staging, recovery, publication, fixture replay and their local verification. The gate is a complete CLI lifecycle with independently checked original bytes and traceable derived output, plus bounded and fail-closed interrupted paths. [Persistence contract](docs/M07_Persistence.md) · [Decision register](docs/MASTER_BLUEPRINT.md)
+**M07-R1 corrections are implemented and pending final maintainer approval.** This session started on clean `review/m07-persistence-recovery` at `b8f3b28`, with `main` at the approved M06 revision `78759a5`. The maintainer authorized disposition and correction of the five independent M07 findings. The acceptance gate remains the synthetic CLI lifecycle with independently checked original bytes, traceable derived output and bounded interrupted paths. [Persistence contract](docs/M07_Persistence.md) · [Decision register](docs/MASTER_BLUEPRINT.md)
 
 ## Recovery baseline and completed milestones
 
@@ -16,7 +16,7 @@ Local baseline on 2026-12-08: main and the locally recorded origin/main at a1f55
 | 05-B · Executable evidence contract | c90bf7a, merged at f6c9be3 | Maintainer approved | Versioned schemas, bounded descriptor-relative verification, immutable snapshot, derived validation and synthetic conformance suite. |
 | 05-B-R1 · Independent review corrections | f6c9be3 on main | Maintainer approved, including verifier profile amendment | V1.0 verification corrections and operator transfer workflow with regression coverage. |
 | 06 · CLI and configuration | 78759a5 on main | Maintainer approved and merged | Public offline verification and supplied-analysis validation, private path selection, immutable bounded configuration and reserved collect surface. |
-| 07 · Persistence and recovery | Working tree against 78759a5 | Implemented and locally tested, awaiting review | Coordinator-owned synthetic capture, explicit recovery, atomic publication and separate fixture replay. |
+| 07 · Persistence and recovery | `b8f3b28` plus M07-R1 working tree | Provisionally accepted, corrections verified locally | Coordinator-owned synthetic capture, explicit recovery, atomic publication and separate fixture replay. |
 
 ## Approved decisions
 
@@ -152,9 +152,37 @@ unqualified. File and directory sync results rely on kernel and media honesty.
 I/O deadlines are cooperative. Sealed staging is intentionally retained for
 explicit recovery. No release or distribution support claim is implied.
 
+### M07-R1 specification, corrections and verification
+
+| Finding | Disposition and regression evidence |
+|---|---|
+| R1 | Accounting ambiguity. Staging evidence and residue, the independent publication copy and metadata have separate bounds using existing limits. Reader byte counts retain their meaning. Regressions cover deduplicated admission, copy and metadata sizes, orphan and pending admission, and injected candidate ENOSPC and EDQUOT. |
+| R2 | Mixed limit domains in checkpoint parsing. Recovery applies the current ceilings throughout and preserves the stored policy and acquisition context. Tests cover stricter recovery admission, looser residue admission, and rejection of impossible historical dedup admission. |
+| R3 | Derived publication could lose visibility information after rename or interruption. Replay ties uncertain sync results to the visible analysis ID and source digest and distinguishes late acknowledged sync. CLI regressions exercise both sides of rename and parent sync. |
+| R4 | Validation could start separate work or time budgets, and recovery reread the committed closure. Coordinator phases now charge one invocation budget, with per-document structural counters and per-attempt timing. Tests exhaust cumulative work and inject late synchronization. |
+| R5 | Recovery removed pending files before validating the candidate. Fixed-depth candidate preflight follows staging admission and committed closure verification. Tests preserve pending files and the checkpoint when candidates contain unexpected entries, unsafe links or excessive content. |
+
+| Check | M07-R1 result |
+|---|---|
+| Development suite | `LINVEST_TEST_EXT_PARENT=<private ext4 parent> .venv/bin/pytest -q -ra` passed 334 tests in 27.73 s on CPython 3.14.10, with all 313 baseline tests and 21 new cases. |
+| Installed wheel suite | From `/tmp`, with PYTHONPATH unset and the same ext4 test parent, the persistent CPython 3.11.15 environment ran `python -I -m pytest -q -ra -o pythonpath= /home/kali/linvest/tests`. All 334 tests passed in 27.80 s. An isolated import resolved under the environment's `lib/python3.11/site-packages/linvest/`. |
+| Static gates | Ruff 0.17.6 lint, formatting and `--select S src/linvest` passed. Strict mypy 1.20.2 passed across 14 source files with its Python 3.11 target. |
+| Golden fixtures | `sha256sum -c SHA256SUMS` passed all eight records. `jq -cS .payload analysis.json` matched the frozen payload byte for byte. |
+| Dependency and distribution checks | uv 0.11.7 lock and locked sync checks passed offline. Both environments passed `uv pip check --offline`. The offline wheel built and reinstalled with `--no-deps --reinstall`. Wheel SHA-256 is `9af6d4bfeaf45aad5e601b4a6bd95142c32824199f204941810ec86555ea1c66`. |
+
+Persistence tests ran as `kali` in private synthetic directories on ext4 on
+Kali Rolling 2026.4, x86-64 Linux 7.2.15+kali-amd64. Fault injection exercised
+write, rename, interruption and sync boundaries. The two existing child exit
+tests exercised real process death on ext4 and explicit recovery. Regular-file
+length accounting excludes filesystem allocation overhead. Deadlines remain
+cooperative. Actual power loss, disk filling, enforced quotas, storage hardware,
+the distribution matrix and same-device bind mounts remain unqualified.
+The checkpoint and committed staging closure remain available for repeat
+recovery. Operators manage abandoned derived candidates and retained outputs.
+
 ## Next actionable task
 
-Review M07 and its local Checkpoint 1 evidence. After approval and separate
+Review the M07-R1 diff and local Checkpoint 1 evidence for final approval. After approval and separate
 authorization, implement M08 bounded supervised worker delivery against the
 coordinator interface. Complete the scheduled bounded gap assessment before
 choosing the M09 collector set. M17 owns formal comparative benchmarking.

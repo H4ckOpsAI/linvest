@@ -53,7 +53,7 @@ Plain `collect` returns 6. [CLI options and limits](M06_CLI.md)
 | 3 | Checkpoint, evidence, resource, private-storage or fixture-profile rejection |
 | 4 | Unsupported version, platform, filesystem or mandatory primitive |
 | 7 | Storage or output failure, collision, ownership contention or ambiguous publication |
-| 130 | Controlled or operator interruption before a confirmed result |
+| 130 | Controlled or operator interruption before publication visibility is established |
 
 `published_synced` records successful publication and both parent syncs.
 `existing_synced` records explicit verification and synchronization of a bound
@@ -61,7 +61,12 @@ existing result. `visible_sync_unconfirmed` means that the name is visible and a
 sync acknowledgement is missing. `unconfirmed` covers earlier failure and
 unresolved identity. If the final sync succeeded after the cooperative deadline,
 the operation returns 7 with `published_synced` and `publication.synced_deadline`.
-Replay returns `analysis_valid` and the exact source manifest digest.
+For replay, `analysis_valid` confirms the candidate checks and the sync of
+the sole rename parent, `analyses`. When rename visibility is established but
+synchronization is unconfirmed, replay returns 7 with
+`visible_sync_unconfirmed`, the analysis ID and the exact source manifest
+digest. Successful sync followed by a late deadline or an interruption before
+the result is returned reports 7 with `published_synced` and its diagnostic.
 
 ## Coordinator and ownership
 
@@ -109,16 +114,23 @@ The body has exactly four members.
 | Member | Meaning |
 |---|---|
 | `manifest` | Provisional or sealed v1 original manifest with effective plan, context, attempted slots and acquired descriptors |
-| `limits` | Complete numeric coordinator ceiling set. Recovery independently applies its own limits |
+| `limits` | Complete numeric ceiling set selected at acquisition, carried unchanged through recovery |
 | `active` | Null or the unique ID of the last, in-flight invocation |
 | `sealed` | Boolean identifying a final manifest ready for verified publication |
 
 Each checkpoint is a complete snapshot. The reader bounds bytes before reading,
 frames JSON before materializing it, checks version, digest, types, supported
 limits, original structure and relationships, stage/bundle binding and reachable
-reference histories. Stored ceilings cannot enlarge an operator limit. Each
-unsealed active row carries its conservative terminal representation for use
-after interruption. The `active` member identifies its in-flight status.
+reference histories. Historical ceilings bind the acquisition context and
+the admitted transfers, including the retained-plus-pending reservation for
+a retry. The stored metadata, validation and timing settings record acquisition
+conditions. Recovery applies current operator ceilings to checkpoint I/O
+and validation, committed evidence, staging residue, candidate and publication
+checks, and work and time. A stricter setting can reject recovery. A looser
+setting can admit more residue or recovery work while preserving the recorded
+acquisition policy. Each unsealed active row carries its conservative terminal
+representation for use after interruption. The `active` member identifies its
+in-flight status.
 
 | Transition | Durable meaning |
 |---|---|
@@ -174,11 +186,16 @@ Recovery holds the same exclusive lock as acquisition. It validates the
 checkpoint, checks staging membership, counts and sizes, checks file type, link
 count, permissions and ownership, and repeats directory syncs. It hashes every
 committed blob. Digest-shaped orphan files can remain in staging and never
-enter the closure. Private pending files can be discarded after validation.
+enter the closure. Private pending files can be discarded after staging
+admission, committed closure verification and candidate inspection.
 Candidate cleanup accepts only the manifest and the fixed-depth raw layout
-with bounded subsets of the expected filenames. It traverses pinned descriptors
-and explicitly unlinks individual members. Unexpected input or unusable
-checkpoints yield diagnostics and preserve the checkpoint for investigation.
+with bounded subsets of the expected filenames. Recovery checks the entire
+candidate's membership, private types and file lengths before the first unlink.
+Partial files can be discarded and need no digest check. Cleanup traverses
+pinned descriptors and explicitly unlinks individual members. Unexpected
+input or unusable checkpoints yield diagnostics and preserve the checkpoint
+and committed objects. An I/O failure during cleanup can leave a smaller
+candidate or fewer pending files for the next explicit recovery.
 
 When the final name is absent, recovery builds a fresh candidate. An interrupted
 finalization before rename yields an incomplete publication even when acquisition
@@ -199,13 +216,20 @@ an error and recording its cause can leave only the defensible interruption reas
 
 | Resource | Accounting and bound |
 |---|---|
-| Logical evidence | Sum every acquisition length, including duplicates. Apply the reference run ceiling and operator logical ceiling before transfer |
-| Retained and pending evidence | Sum unique staged object lengths. Reserve one full transfer alongside those objects. Charge frames as written. The static retry requires room for 82 retained plus 17 pending bytes and yields 99 logical bytes |
-| Publication space | Each candidate contains at most one extra copy of the admitted closure and one manifest. Staging and published files have independent inodes |
-| Metadata | Bound each checkpoint, manifest and analysis independently. Checkpoint replacement can hold the old and new metadata simultaneously. Recovery separately caps accumulated abandoned temporary metadata |
+| Logical evidence | Sum every acquisition length, including duplicates. Apply the reference run ceiling and acquisition operator logical ceiling before transfer |
+| Unique retained evidence | Sum lengths of distinct staged digest files. Recovery counts all staged files, including digest-shaped orphans that are excluded from publication |
+| Pending transfers | Reserve one full transfer alongside staged objects against `physical_bytes`. Charge frames as written. Recovery adds all pending object lengths to the retained total. The static retry requires room for 82 retained plus 17 pending bytes and yields 99 logical bytes |
+| Publication-copy overhead | One candidate or published copy of the committed closure, plus a manifest. Staging and publication use independent inodes. Recovery rejects an existing final name accompanied by a second candidate |
+| Metadata and checkpoints | The current checkpoint, aggregate pending checkpoint files and the candidate or final manifest each have a `metadata_bytes` bound. Checkpoint replacement can briefly hold the old and new file. Replay independently bounds each analysis document |
+| Transaction storage | For one admitted original transaction, regular-file lengths sum to at most `2 × physical_bytes + 3 × metadata_bytes`. This conservative bound allows one staging evidence allocation, one publication copy and all three metadata components. Directory entries have separate bounds. Filesystem blocks, inodes, journal usage, other transactions and derived output are outside this expression |
 | Objects, entries and records | Bound digest membership, aggregate recovery directory visits, plan and requested-scope rows, attempts, scope outcomes and acquisitions. The fixed profile admits at most four slots, five attempts and four acquisitions |
-| Work and time | Charge framing, row admission, I/O loops and directory visits to bounded work and monotonic deadlines. Candidate verification and derived validation also apply independent M05-B per-call budgets |
-| Result counters | `physical_bytes`, `logical_bytes`, `objects`, `records`, `manifest_bytes` and `checkpoint_bytes` describe the final state. `pending_peak_bytes`, `coordinator_work_units` and `elapsed_ns` describe the current coordinator invocation. Recovery starts fresh operational counters |
+| Work and time | Capture, recovery and replay each start one cumulative coordinator work budget and monotonic deadline. Checkpoint validation, original verification and derived validation charge that budget and use fresh per-document structural counters. Standalone M05-B calls retain independent budgets. Acquisition also checks a per-attempt elapsed ceiling. Recovery charges its private staging and candidate visits cumulatively, separately from the verifier's per-bundle entry limit |
+| Result counters | `physical_bytes` counts unique published evidence bytes, as in the standalone reader. `logical_bytes`, `objects`, `records`, `manifest_bytes` and `checkpoint_bytes` describe the final state. `pending_peak_bytes`, `coordinator_work_units` and `elapsed_ns` describe the current coordinator invocation. Recovery starts fresh operational counters |
+
+The fixed profile and existing limits bound admitted regular-file lengths
+without a new configuration key. Operators provide disk space for those file
+lengths and filesystem overhead. The writer handles ENOSPC and EDQUOT from
+either staging or publication.
 
 The writer requires x86-64 Linux, trustworthy procfs, effective-UID ownership,
 a trusted kernel and responsive persistent local storage honoring file and
@@ -236,6 +260,10 @@ observations and unattempted auth yields a planned-scope citation and an
 unevaluated auth rule. Inputs outside the supported profile can still use
 supplied-analysis validation. The adapter validates its output through M05-B,
 then fsyncs and atomically publishes it under the sibling analyses directory.
+If rename reports an error or is interrupted, replay checks the final name
+against its candidate directory identity. A visible analysis is retained.
+Repeating replay creates another analysis ID. Operators manage abandoned private
+replay directories and retained analyses.
 
 Run the full suite with `LINVEST_TEST_EXT_PARENT` set to a private ext4 directory
 when pytest's ordinary temporary directory uses tmpfs. Tests use synthetic

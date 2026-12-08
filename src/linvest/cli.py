@@ -27,7 +27,7 @@ from . import (
 from .cli_paths import read_selected, selected_parent
 from .config import LIMIT_NAMES, Config, load_config
 from .contract import Rejected, require
-from .replay import replay
+from .replay import ReplayPublicationError, replay
 
 
 class Exit(IntEnum):
@@ -359,6 +359,8 @@ def _synthetic(args: argparse.Namespace, config: Config) -> Exit:
             else Exit.COMPLETE
         )
     except (OSError, Rejected, KeyboardInterrupt) as exc:
+        if isinstance(exc, ReplayPublicationError):
+            result.update(asdict(exc.result))
         if isinstance(exc, KeyboardInterrupt):
             code, status = "interrupted", Exit.INTERRUPTED
         elif isinstance(exc, Rejected):
@@ -380,7 +382,7 @@ def _synthetic(args: argparse.Namespace, config: Config) -> Exit:
             disposition={
                 "publication.visible_sync_unconfirmed": "visible_sync_unconfirmed",
                 "publication.synced_deadline": "published_synced",
-            }.get(code, "unconfirmed"),
+            }.get(code, result.get("disposition", "unconfirmed")),
             diagnostic=code,
         )
         print("linvest: " + code, file=sys.stderr)

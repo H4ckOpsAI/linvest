@@ -1,7 +1,7 @@
 """Generate only the versioned, hand-authored reference interpretation."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import storage, synthetic
 from .contract import (
@@ -13,7 +13,7 @@ from .contract import (
     deterministic_bytes,
     require,
 )
-from .derived import validate_analysis
+from .derived import _validate_analysis
 from .persistence import verified
 
 
@@ -25,11 +25,18 @@ class Replay:
     capture_state: str
 
 
+class ReplayPublicationError(Rejected):
+    def __init__(self, code: str, result: Replay) -> None:
+        super().__init__(code)
+        self.result = result
+
+
 def replay(case: int, bundle: str, limits: Limits = DEFAULT_LIMITS) -> Replay:
-    storage.check_case(case)
     budget = Budget(limits)
+    storage.check_case(case)
+    budget.tick()
     with storage.folder(case, "bundles") as bundles:
-        snapshot = verified(bundles, bundle, limits)
+        snapshot = verified(bundles, bundle, budget)
     doc = decode(snapshot.manifest_bytes, budget)
     # Match every observation, context, selector and descriptor to the pinned
     # reference, allowing only coordinator identities and effective ceilings.
@@ -80,19 +87,63 @@ def replay(case: int, bundle: str, limits: Limits = DEFAULT_LIMITS) -> Replay:
             ref = item["scope_ref"]
             ref["attempt_id"] = attempts[ref["attempt_id"]]
     data = deterministic_bytes(analysis)
-    result = validate_analysis(snapshot, data, limits=limits)
-    if result.disposition != "valid":
-        raise Rejected(result.diagnostics[0].code)
+    checked = _validate_analysis(snapshot, data, budget.phase())
+    if checked.disposition != "valid":
+        raise Rejected(checked.diagnostics[0].code)
+    result = Replay(aid, snapshot.manifest_sha256, "analysis_valid", doc["state"])
+    budget.tick()
     storage.mkdir(case, "analyses", shared=True)
     with storage.folder(case, "analyses") as analyses:
         temp = ".replay-" + storage.token()
+        budget.tick()
         storage.mkdir(analyses, temp)
+        identity = None
+        visible = synced = False
         try:
             with storage.folder(analyses, temp) as candidate:
                 storage.store_file(candidate, "analysis.json", data, budget)
                 os.fsync(candidate)
-            storage.rename_new(analyses, temp, analyses, aid)
-        except (Rejected, OSError, KeyboardInterrupt):
+                budget.tick()
+                identity = os.fstat(candidate)
+                storage.rename_new(analyses, temp, analyses, aid)
+                visible = True
+                os.fsync(analyses)
+                synced = True
+                budget.tick(0)
+            return result
+        except (Rejected, OSError, KeyboardInterrupt) as error:
+            if synced:
+                if isinstance(error, Rejected):
+                    code = "publication.synced_deadline"
+                elif isinstance(error, KeyboardInterrupt):
+                    code = "publication.synced_interrupted"
+                else:
+                    code = "publication.synced_error"
+                raise ReplayPublicationError(
+                    code,
+                    replace(result, disposition="published_synced"),
+                ) from None
+            if not visible and identity is not None:
+                # Rename can become visible before the caller gets its result.
+                try:
+                    dest = os.stat(aid, dir_fd=analyses, follow_symlinks=False)
+                except FileNotFoundError:
+                    pass
+                except (OSError, KeyboardInterrupt):
+                    raise ReplayPublicationError(
+                        "publication.existing_unconfirmed",
+                        replace(result, disposition="unconfirmed"),
+                    ) from None
+                else:
+                    visible = (dest.st_dev, dest.st_ino) == (
+                        identity.st_dev,
+                        identity.st_ino,
+                    )
+            if visible:
+                raise ReplayPublicationError(
+                    "publication.visible_sync_unconfirmed",
+                    replace(result, disposition="visible_sync_unconfirmed"),
+                ) from None
             # This invocation exclusively created one directory and at most one file.
             try:
                 with storage.folder(analyses, temp) as candidate:
@@ -104,8 +155,3 @@ def replay(case: int, bundle: str, limits: Limits = DEFAULT_LIMITS) -> Replay:
             except OSError:
                 pass
             raise
-        try:
-            os.fsync(analyses)
-        except OSError:
-            raise Rejected("publication.visible_sync_unconfirmed") from None
-    return Replay(aid, snapshot.manifest_sha256, "analysis_valid", doc["state"])
