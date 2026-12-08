@@ -317,7 +317,7 @@ class Transaction:
         self.commit(Checkpoint(updated, state.limits, state.active))
         self.transfer_open = False
 
-    def finish(self, row: Document) -> None:
+    def finish(self, row: Document, *, supervised: bool = False) -> None:
         state = self.state
         require(
             state.active is not None
@@ -326,7 +326,11 @@ class Transaction:
             and row.get("status") in ("success", "skipped"),
             "checkpoint.active",
         )
-        self._deadline()
+        if supervised:
+            # Supervision confirmed the attempt deadline before group cleanup.
+            self.budget.tick()
+        else:
+            self._deadline()
         active = state.manifest["attempts"][-1]
         expected = synthetic.terminal(
             active["slot_id"], active["attempt_id"], active["retry_of"]
@@ -726,7 +730,7 @@ def capture(
                         continue
                 else:
                     terminal = synthetic.withheld(terminal, reason)
-                tx.finish(terminal)
+                tx.finish(terminal, supervised=reason is None)
                 statuses[collector.identifier] = terminal["status"]
                 previous = aid
         except (OSError, Rejected) as error:

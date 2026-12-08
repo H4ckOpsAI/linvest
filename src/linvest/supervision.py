@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from .contract import Budget, Document, Rejected, decode, deterministic_bytes
 from .registry import Collector
-from .worker import FRAME, HEADER
+from .worker import FRAME, HEADER, REFERENCE_ARTIFACT_BYTES
 
 
 class WorkerFailure(Exception):
@@ -178,16 +178,23 @@ def supervise(
     admit: Callable[[bytes], None],
     cancelled: Callable[[], bool] = lambda: False,
 ) -> None:
-    def check() -> float:
+    def check_run() -> None:
         if cancelled():
             raise KeyboardInterrupt
         budget.tick()
+
+    def check() -> float:
+        check_run()
         left = deadline - time.monotonic()
         if left <= 0:
             raise WorkerFailure("time_limit")
         return min(left, max(0.0, budget.deadline - time.monotonic()), 0.05)
 
     check()
+    if type(inv.length) is not int or not 0 <= inv.length <= min(
+        REFERENCE_ARTIFACT_BYTES, budget.limits.artifact_bytes
+    ):
+        raise Rejected("limit.artifact")
     with _session(inv) as child:
         if child.stdout is None:
             raise RuntimeError("worker pipe missing")
@@ -216,8 +223,6 @@ def supervise(
                 b"A",
                 {"scope": inv.scope, "length": inv.length, "observed": inv.observed},
             )
-            if inv.length > min(FRAME, budget.limits.artifact_bytes):
-                raise Rejected("limit.artifact")
             data = bytearray()
             while len(data) < inv.length:
                 part = reader.receive(b"D", inv.length - len(data))
@@ -237,8 +242,9 @@ def supervise(
                 except OSError:
                     raise Rejected("supervisor.unresolved") from None
                 if status is not None:
+                    check()
                     if status.si_code != os.CLD_EXITED or status.si_status != 0:
                         raise WorkerFailure("worker_failed")
                     break
                 time.sleep(delay)
-    check()
+    check_run()

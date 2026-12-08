@@ -53,6 +53,23 @@ if profile == "inspect":
             continue
         assert (info.st_dev, info.st_ino) != (dev, inode)
     sys.exit(worker.main([slot, attempt]))
+if profile == "signal_policy":
+    assert signal.SIGINT in signal.pthread_sigmask(signal.SIG_BLOCK, set())
+    original_metadata = worker.metadata
+
+    def check_signals(kind, doc):
+        if kind == b"H":
+            mask = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+            assert not mask.intersection({signal.SIGINT, signal.SIGTERM})
+            assert signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+            assert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL
+            os.kill(os.getpid(), signal.SIGINT)
+        original_metadata(kind, doc)
+
+    worker.metadata = check_signals
+    sys.exit(worker.main([slot, attempt]))
+if profile == "transfer_bound":
+    data = b"x" * int(sys.argv[4])
 if profile == "ignore":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if profile in ("ignore", "stall", "cancel"):
@@ -100,8 +117,10 @@ if profile == "interrupted":
     sys.exit(0)
 if profile == "excess":
     worker.frame(b"D", data * 20)
-worker.frame(b"D", data[:8])
-worker.frame(b"D", data[8:])
+if data:
+    worker.frame(b"D", data[:8])
+if len(data) > 8:
+    worker.frame(b"D", data[8:])
 worker.frame(b"E", b"")
 if profile == "late":
     time.sleep(20)

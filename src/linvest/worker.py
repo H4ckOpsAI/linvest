@@ -4,6 +4,7 @@ import json
 import os
 import re
 import resource
+import signal
 import struct
 import sys
 
@@ -13,6 +14,7 @@ from .registry import BUNDLED
 
 HEADER = struct.Struct("!cI")
 FRAME = 1024
+REFERENCE_ARTIFACT_BYTES = 128
 
 
 def frame(kind: bytes, data: bytes) -> None:
@@ -39,6 +41,10 @@ def restrict() -> None:
 
 
 def main(args: list[str]) -> int:
+    # The coordinator handles Ctrl-C and terminates the worker group itself.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
     restrict()
     if len(args) != 2:
         return 2

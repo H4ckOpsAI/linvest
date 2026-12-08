@@ -4,10 +4,11 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from linvest import registry, synthetic
+from linvest import contract, registry, synthetic
 from linvest import supervision as s
 from linvest.contract import DEFAULT_LIMITS, Budget, Rejected
 
@@ -74,6 +75,7 @@ def peer(monkeypatch, profile, extra=()):
         ("delayed", None, True),
         ("fragmented", None, True),
         ("inspect", None, True),
+        ("signal_policy", None, True),
         ("limits", "resource_limit", False),
         *(
             (p, "malformed_input", False)
@@ -147,6 +149,89 @@ def invocation():
         synthetic.terminal("process", "b" * 32, None)["scopes"][0]["observed"],
         31,
     )
+
+
+@pytest.mark.parametrize(
+    "length,ceiling,accepted",
+    [
+        (-1, 1024, False),
+        (True, 1024, False),
+        (1.0, 1024, False),
+        (0, 1024, True),
+        (128, 1024, True),
+        (129, 1024, False),
+        (64, 64, True),
+        (65, 64, False),
+    ],
+)
+def test_reference_transfer_bound(monkeypatch, length, ceiling, accepted):
+    inv = replace(invocation(), length=length)
+    budget = Budget(replace(DEFAULT_LIMITS, artifact_bytes=ceiling))
+    deadline = time.monotonic() + 4
+    if accepted:
+        peer(monkeypatch, "transfer_bound", (str(length),))
+        data = []
+        s.supervise(inv, budget, deadline, data.append)
+        assert data == [b"x" * length]
+    else:
+        monkeypatch.setattr(s, "_launch", pytest.fail)
+        with pytest.raises(Rejected, match="limit.artifact"):
+            s.supervise(inv, budget, deadline, pytest.fail)
+
+
+@pytest.mark.parametrize(
+    "outcome", ["near_deadline", "slow_cleanup", "run_expired", "cleanup_failed"]
+)
+def test_completion_and_cleanup_deadlines(monkeypatch, outcome):
+    children = peer(monkeypatch, "delayed")
+    # Real protocol and process lifecycle with deterministic deadline boundaries.
+    started = time.monotonic()
+    now = None
+
+    def monotonic():
+        return time.monotonic() if now is None else now
+
+    clock = SimpleNamespace(monotonic=monotonic, sleep=time.sleep)
+    monkeypatch.setattr(s, "time", clock)
+    monkeypatch.setattr(contract, "time", clock)
+    budget = Budget(replace(DEFAULT_LIMITS, seconds=2))
+    deadline = started + 1
+    exited = s._exited
+    stop = s._stop
+
+    def observe_exit(pid):
+        nonlocal now
+        status = exited(pid)
+        if status is not None:
+            now = deadline - 0.001
+        return status
+
+    def cleanup(child):
+        nonlocal now
+        stop(child)
+        if outcome == "slow_cleanup":
+            now = deadline + 0.25
+        elif outcome == "run_expired":
+            now = budget.deadline + 0.25
+
+    def signal_group(pid, sig):
+        raise PermissionError
+
+    monkeypatch.setattr(s, "_exited", observe_exit)
+    monkeypatch.setattr(s, "_stop", cleanup)
+    if outcome == "cleanup_failed":
+        monkeypatch.setattr(s, "_signal_group", signal_group)
+    data = []
+    if outcome in ("run_expired", "cleanup_failed"):
+        code = "limit.time" if outcome == "run_expired" else "supervisor.unresolved"
+        with pytest.raises(Rejected, match=code):
+            s.supervise(invocation(), budget, deadline, data.append)
+    else:
+        s.supervise(invocation(), budget, deadline, data.append)
+    assert data == [synthetic.STREAMS["process"]]
+    assert children[0].returncode == 0 and children[0].stdout.closed
+    with pytest.raises(ChildProcessError):
+        os.waitpid(children[0].pid, os.WNOHANG)
 
 
 def test_launch_failure(monkeypatch):

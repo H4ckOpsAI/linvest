@@ -1,6 +1,6 @@
 # Linvest project status
 
-**Checkpoint 1 is complete. M08 is implemented and awaiting maintainer review.** M07 and M07-R1 were independently reviewed, approved and merged at `d9920eb`. The approved baseline was 334 passing tests on each interpreter with zero skips. This M08-only session began on clean `main` synchronized with `origin/main` at that revision. The acceptance gate is supervised synthetic capture with bounded transfer, defensible worker cleanup, verified original publication and reference replay. [M08 specification](docs/M08_Supervision.md)
+**Checkpoint 1 is complete. M08 is provisionally accepted and M08-R1 awaits maintainer disposition.** M07 and M07-R1 were independently reviewed, approved and merged at `d9920eb`. M08-R1 began on a clean `review/m08-worker-supervision` at `fa1fcca`, with 371 baseline cases on both interpreters. The acceptance gate is supervised synthetic capture with bounded transfer, defensible worker cleanup, verified original publication and reference replay. [M08 specification](docs/M08_Supervision.md)
 
 ## Recovery baseline and completed milestones
 
@@ -28,7 +28,7 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M08 collector supervision | 07 | Implemented and locally qualified. Independent review and maintainer disposition pending. | Review |
+| 2 · M08 collector supervision | 07 | Provisionally accepted. Focused M08-R1 corrections implemented. Maintainer disposition pending. | Review |
 | Before M09 · bounded competitive gap assessment | M08 approval | Compare a small set of equivalent investigation workflows on documented scenarios. Record coverage, detection quality, false alerts, evidence links, analyst effort, resources and setup complexity. Use observed gaps to prioritize collectors and detections. M17 retains formal benchmarking. | Bounded planning task |
 | 2 · M09 Linux collection | 08, bounded gap assessment | Scoped process, socket, account, selected persistence and authentication sources. Exercise ordinary-user and restricted visibility cases. Track source version, acquisition window and missing prerequisites. | 5–8 |
 | 2 · M10 parsing and normalization | 05-B, 09 | Parsers for M09 with golden Linux samples, typed entities, identity and coverage propagation. Validate malformed and ambiguous data, namespace restrictions, PID reuse and supported source variants. **Linux investigation engine gate** on named test images. | 4–6 |
@@ -198,6 +198,28 @@ Qualification used CPython 3.14.10 and 3.11.15 on Kali Rolling 2026.4, x86-64 Li
 
 Startup denial and coordinator descriptor exhaustion were fault-injected. Worker processes, cancellation, signals, EOF handling, virtual-address allocation failure and the retained-pipe descendant ran on actual Linux. Remaining limits include same-UID access, trusted kernel/procfs and storage, group escapes, abrupt parent death, uninterruptible tasks, synchronous coordinator I/O and the untested distribution matrix. Independent review and maintainer approval remain open.
 
+### M08-R1 corrections
+
+| Finding | Disposition and evidence |
+|---|---|
+| R1 | Confirmed that the worker inherits the coordinator's launch-time SIGINT block. Worker startup ignores and unblocks SIGINT and enables default, unblocked SIGTERM delivery. A real subprocess checks the inherited mask and startup policy and completes the protocol after sending itself SIGINT. |
+| R2 | Confirmed that the supervisor's final attempt check could charge cleanup to a completed attempt. Persistence also rechecked the attempt clock before writing its terminal checkpoint. The supervisor confirms zero exit within the attempt deadline, completes cleanup and checks cancellation and the shared run budget. Persistence charges supervised terminal recording to the run budget. Regression cases cover near-deadline success, delayed cleanup, run expiry and failed cleanup. A capture test verifies publication and replay after the attempt deadline passes during cleanup. Existing incomplete acquisitions still time out. |
+| R3 | Confirmed the frame ceiling was used for artifact admission. The synthetic supervisor now enforces the documented 128-byte pending artifact ceiling and any stricter configured artifact limit before launch. Cases cover exact bounds, zero, over-limit lengths and invalid types or values. |
+
+### M08-R1 qualification
+
+Both final suites passed 385 cases, preserving all 371 baseline cases and adding 14, with zero skips. Tests ran as UID 1000 on Kali Rolling 2026.4, x86-64 Linux 7.2.15+kali-amd64. Writer tests reused `/var/tmp/linvest-m07-4qIDSj6J` on ext4.
+
+| Gate | Result |
+|---|---|
+| CPython 3.14.10 source suite | `.venv/bin/pytest -q -ra` passed in 53.38 s. |
+| CPython 3.11.15 installed-wheel suite | From `/tmp` with `PYTHONPATH` unset, `python -I -m pytest -q -ra -o pythonpath= /home/kali/linvest/tests` passed in 53.75 s. The isolated import resolved to `site-packages`. All 24 packaged files matched their installed and source bytes. |
+| Static analysis | Ruff 0.17.6 lint, format and `--select S src/linvest` passed. Strict mypy 1.20.2 passed for 17 source files. |
+| Frozen data | `sha256sum -c SHA256SUMS` passed eight records. `jq -cS .payload analysis.json` matched the frozen payload byte for byte. |
+| Dependencies and distribution | uv 0.11.7 offline lock and locked sync checks passed. Both environments passed `uv pip check --offline`. `uv build --offline --wheel` and offline reinstall with `--no-deps --reinstall` succeeded. Wheel SHA-256 `c1e1f487ba5ee5f8e79d0c095ed073a6270429a12bc2b52d16b4a5b993f1df9a`. |
+
+Deadline boundary tests use an injected monotonic clock with real worker processes. Cleanup failure is injected. Qualification remains limited to the synthetic profile on the existing Kali/ext4 environment. Deadlines remain cooperative for synchronous I/O. Descendant group escapes, abrupt parent death, uninterruptible tasks and the distribution matrix remain outside qualification.
+
 ## Next actionable task
 
-Review and disposition the uncommitted M08 implementation. After approval, conduct the bounded competitive gap assessment before selecting M09 collectors. Formal comparative benchmarking remains under M17.
+Review the M08-R1 working-tree diff and decide final M08 approval. After approval, conduct the bounded competitive gap assessment before selecting M09 collectors. Formal comparative benchmarking remains under M17.

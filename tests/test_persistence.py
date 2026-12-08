@@ -8,15 +8,17 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Barrier
+from types import SimpleNamespace
 
 import pytest
 
+from linvest import contract, storage, supervision, synthetic, verify_bundle
 from linvest import persistence as p
-from linvest import storage, synthetic, verify_bundle
 from linvest.contract import Limits, Rejected, deterministic_bytes
 from linvest.filesystem import check_parent
 from linvest.replay import replay
@@ -109,6 +111,48 @@ def test_full_publication_and_independent_oracles(workspace):
         staged = stage(workspace) / "raw/sha256" / key
         assert not original.samefile(staged)
     assert list((stage(workspace) / "tmp").iterdir()) == []
+
+
+@pytest.fixture
+def advance_clock(monkeypatch):
+    offset = 0.0
+    clock = SimpleNamespace(
+        monotonic=lambda: time.monotonic() + offset,
+        monotonic_ns=lambda: time.monotonic_ns() + int(offset * 1e9),
+        sleep=time.sleep,
+    )
+    for module in (contract, p, supervision):
+        monkeypatch.setattr(module, "time", clock)
+
+    def advance(seconds):
+        nonlocal offset
+        offset += seconds
+
+    return advance
+
+
+def test_slow_worker_cleanup_preserves_capture_and_replay(
+    workspace, monkeypatch, advance_clock
+):
+    stop = supervision._stop
+    cleanup_calls = 0
+
+    def delayed_cleanup(child):
+        nonlocal cleanup_calls
+        stop(child)
+        if cleanup_calls == 0:
+            advance_clock(1.25)
+        cleanup_calls += 1
+
+    monkeypatch.setattr(supervision, "_stop", delayed_cleanup)
+    with opened(workspace) as case:
+        pub = p.capture(case, STAGE)
+        result = admitted(workspace, pub)
+        analysis = replay(case, pub.bundle_id)
+    assert cleanup_calls == 3
+    assert result.disposition == "valid_complete"
+    assert pub.logical_bytes == 82
+    assert analysis.analysis_id
 
 
 def test_replay_golden_and_original_preservation(workspace):
@@ -813,19 +857,24 @@ def test_attempt_deadline_and_hostile_metadata(workspace):
         assert not list((stage(workspace) / "raw/sha256").iterdir())
 
 
-def test_late_attempt_records_timeout_separately_from_coverage(workspace, monkeypatch):
-    terminal = p.Transaction.finish
+def test_late_attempt_records_timeout_separately_from_coverage(
+    workspace, monkeypatch, advance_clock
+):
+    accept = p.Transaction.accept
+    first = True
 
-    def late(self, row):
-        self.started -= 2
-        terminal(self, row)
+    def late(self, metadata, chunks, *, observed):
+        nonlocal first
+        accept(self, metadata, chunks, observed=observed)
+        if first:
+            first = False
+            advance_clock(1.25)
 
     with opened(workspace) as case:
-        with monkeypatch.context() as m:
-            m.setattr(p.Transaction, "finish", late)
-            with pytest.raises(Rejected, match="limit.time"):
-                p.capture(case, STAGE)
-        result = admitted(workspace, p.recover(case, STAGE))
+        monkeypatch.setattr(p.Transaction, "accept", late)
+        pub = p.capture(case, STAGE)
+        assert p.recover(case, STAGE).disposition == "existing_synced"
+        result = admitted(workspace, pub)
         row = next(r for r in result.coverage if r.slot_id == "process")
         assert (row.attempt_status, row.coverage, row.reasons) == (
             "timed_out",

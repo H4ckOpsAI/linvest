@@ -18,7 +18,7 @@ The fixed argv is the current installation's Python executable followed by `-I -
 
 The child receives no store path or evidence handle. Installed code and normal OS privileges still let same-UID code access files available to that UID. Worker separation contains ordinary faults. It provides no malicious-code sandbox, network namespace, egress firewall or defense against a hostile kernel or compromised interpreter. The synthetic implementation reads its installed fixture data and opens no network connection. Audit-hook tests cover Python operations in the exercised paths. Native-code egress isolation remains unqualified.
 
-After interpreter and package startup, before acquiring the source, the child lowers its soft and hard limits to the lesser of its inherited limits and these ceilings.
+After interpreter and package startup, the worker ignores SIGINT, restores default SIGTERM handling and unblocks both signals. The coordinator owns Ctrl-C and sends group termination signals. Before acquiring the source, the child lowers its soft and hard limits to the lesser of its inherited limits and these ceilings.
 
 | Worker rlimit | Ceiling and effect |
 |---|---|
@@ -50,7 +50,7 @@ Metadata uses strict UTF-8 JSON, bounded structure and duplicate-key rejection. 
 
 ## Admission and accounting
 
-Metadata payloads are capped at 1,024 bytes or the caller's lower document bound. One pending reference artifact occupies at most 128 evidence bytes, limited further by the exact coordinator declaration and configured artifact ceiling. The current largest is 34 bytes. The reader holds one outstanding frame and one bounded artifact accumulator. Short-lived copies during decoding and admission are bounded by the same sizes. There is no asynchronous application queue. The manifest's 1,024-byte evidence queue ceiling applies to delivery to the coordinator. The Linux transport separately requests a 4,096-byte kernel pipe on the tested 4 KiB-page platform. A writer filling the pipe blocks until the parent reads or closes it.
+Metadata payloads are capped at 1,024 bytes or the caller's lower document bound. Before launch, the coordinator requires the declared reference length to be an integer between zero and the lesser of 128 evidence bytes and the configured artifact ceiling, inclusive. The current largest artifact is 34 bytes. The reader holds one outstanding frame and one bounded artifact accumulator. Short-lived copies during decoding and admission are bounded by the same sizes. There is no asynchronous application queue. The manifest's 1,024-byte evidence queue ceiling applies to delivery to the coordinator. The Linux transport separately requests a 4,096-byte kernel pipe on the tested 4 KiB-page platform. A writer filling the pipe blocks until the parent reads or closes it.
 
 Before installing any bytes the coordinator checks the reference digest, then M07 revalidates descriptor, observed scope, length, exact-byte hash and remaining capacity while writing. The worker cannot choose a path. A failed transfer before E creates no pending file. Once M07 checkpoints a descriptor it remains committed even if the terminal frame or exit fails. Storage errors abort further admission and unwind the supervisor before M07 attempts an incomplete seal. Recovery starts from the last durable checkpoint.
 
@@ -58,7 +58,7 @@ The manifest caps each attempt at 1,024 evidence bytes, eight records and one se
 
 ## Deadlines, cancellation and termination
 
-The attempt clock starts after the durable start checkpoint and includes launch, IPC, admission and terminal handling. A nonblocking read selector waits for at most the remaining attempt time, remaining run time or 50 ms, whichever is shortest. EOF without process exit has a bounded exit wait. Ctrl-C and the internal cancellation predicate unwind through cleanup. The CLI defers SIGINT over child creation and cleanup to preserve ownership. A parent crash or SIGKILL bypasses this code.
+The attempt clock starts after the durable start checkpoint and covers launch, IPC, admission, terminal handling, EOF and exit confirmation. A nonblocking read selector waits for at most the remaining attempt time, remaining run time or 50 ms, whichever is shortest. EOF without process exit has a bounded exit wait. Once the coordinator confirms protocol completion and zero exit within the attempt deadline, the attempt clock no longer applies. Success still requires successful cleanup, followed by a cancellation and shared run budget check. The terminal checkpoint and publication use the shared run budget. Ctrl-C and the internal cancellation predicate unwind through cleanup. The CLI defers SIGINT over child creation and cleanup to preserve ownership. A parent crash or SIGKILL bypasses this code.
 
 The supervisor owns the direct child exclusively. It requires default SIGCHLD disposition and assumes no concurrent external waiter. Linux `waitid(WNOWAIT)` observes exit while retaining the leader PID and process-group identity. Cleanup checks ownership, signals the original group with SIGTERM, gives a still-running leader 100 ms, then sends SIGKILL to the group. A leader already exited needs no leader grace period. The parent closes the pipe and gives direct-child reaping 500 ms. Loss of ownership or inability to confirm termination raises an operational diagnostic and stops dispatch. An exited leader with a descendant retaining the pipe still has a bounded IPC wait.
 
@@ -68,7 +68,7 @@ The supervisor reaps the leader. Orphans remaining in its group receive the grou
 
 | Observed condition | Authoritative record |
 |---|---|
-| Full matching observation, checkpoint, terminal, EOF and zero exit | Success with the admitted reference extent and complete scope coverage |
+| Full matching observation, checkpoint, terminal, EOF and zero exit within the attempt deadline, followed by successful cleanup and a valid run budget | Success with the admitted reference extent and complete scope coverage |
 | Prerequisite denied or required provider failed | Skipped, unavailable, no artifact, permission_denied or dependency_unavailable |
 | Worker failure before admission | Failed, unknown extent, worker_failed, malformed_input or resource_limit |
 | Attempt timeout | Timed_out, time_limit, unknown before admission or partial after checkpoint |
