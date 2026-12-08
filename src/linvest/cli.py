@@ -367,7 +367,7 @@ def _synthetic(args: argparse.Namespace, config: Config) -> Exit:
             code = exc.diagnostic.code
             status = (
                 Exit.OPERATIONAL
-                if code.startswith("publication.")
+                if code.startswith(("publication.", "supervisor."))
                 else _failure(exc.diagnostic)
             )
         else:

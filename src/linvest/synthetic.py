@@ -6,6 +6,7 @@ import json
 import re
 from importlib.resources import files
 
+from . import registry
 from .contract import Document, Limits, deterministic_bytes, require
 
 STREAMS = {
@@ -64,6 +65,40 @@ def provisional(row: Document, *, observed: bool) -> Document:
     return row
 
 
+def withheld(row: Document, reason: str) -> Document:
+    scope = dict(
+        row["scopes"][0],
+        coverage="unavailable",
+        observed=[],
+        reasons=[reason],
+        limitations=["Prerequisite check."],
+    )
+    return dict(
+        row,
+        status="skipped",
+        reasons=[reason],
+        started_utc=None,
+        ended_utc=None,
+        duration_ns=None,
+        scopes=[scope],
+    )
+
+
+def failed(active: Document, reason: str) -> Document:
+    require(
+        reason in ("worker_failed", "malformed_input", "time_limit", "resource_limit"),
+        "synthetic.failure",
+    )
+    return dict(
+        active,
+        status="timed_out" if reason == "time_limit" else "failed",
+        ended_utc=active["started_utc"],
+        duration_ns=0,
+        reasons=[reason],
+        scopes=[dict(active["scopes"][0], reasons=[reason])],
+    )
+
+
 def descriptor(slot: str, attempt: str, retry: bool) -> Document:
     row: Document = reference("manifest.json")["artifacts"][SLOTS.index(slot)]
     row.update(attempt_id=attempt)
@@ -96,6 +131,7 @@ def validate_profile(
                 ["storage_full"],
                 ["malformed_input"],
                 ["write_error"],
+                ["worker_failed"],
                 ["byte_limit"],
                 ["resource_limit"],
                 ["record_limit"],
@@ -112,6 +148,8 @@ def validate_profile(
         "synthetic.order",
     )
     artifacts = {a["attempt_id"] for a in doc["artifacts"]}
+    statuses: dict[str, str] = {}
+    collectors = {c.slot: c for c in registry.BUNDLED}
     for i, row in enumerate(doc["attempts"]):
         aid, slot = row["attempt_id"], row["slot_id"]
         require(bool(re.fullmatch("[0-9a-f]{32}", aid)), "synthetic.identity")
@@ -121,10 +159,18 @@ def validate_profile(
             else None
         )
         template = terminal(slot, aid, retry)
+        collector = collectors[slot]
+        denied = collector.withheld(statuses)
+        statuses[collector.identifier] = row["status"]
         if aid in artifacts:
             require(slot != "auth", "synthetic.artifact")
             expected["artifacts"].append(descriptor(slot, aid, retry is not None))
-        if row["status"] in ("failed", "timed_out"):
+        if row["status"] in ("failed", "timed_out") and row["ended_utc"] is not None:
+            require(denied is None and len(row["reasons"]) == 1, "synthetic.failure")
+            template = failed(
+                provisional(template, observed=aid in artifacts), row["reasons"][0]
+            )
+        elif row["status"] in ("failed", "timed_out"):
             require(
                 i == len(slots) - 1 and doc["state"] == "incomplete", "synthetic.active"
             )
@@ -132,6 +178,9 @@ def validate_profile(
             template["reasons"] = template["scopes"][0]["reasons"] = doc["reasons"]
             if doc["reasons"] == ["time_limit"]:
                 template["status"] = "timed_out"
+        elif denied is not None:
+            require(aid not in artifacts, "synthetic.artifact")
+            template = withheld(template, denied)
         else:
             require((aid in artifacts) == (slot != "auth"), "synthetic.artifact")
         expected["attempts"].append(template)

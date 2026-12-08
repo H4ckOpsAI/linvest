@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M07-R1 corrections are implemented and pending final maintainer approval.** This session started on clean `review/m07-persistence-recovery` at `b8f3b28`, with `main` at the approved M06 revision `78759a5`. The maintainer authorized disposition and correction of the five independent M07 findings. The acceptance gate remains the synthetic CLI lifecycle with independently checked original bytes, traceable derived output and bounded interrupted paths. [Persistence contract](docs/M07_Persistence.md) · [Decision register](docs/MASTER_BLUEPRINT.md)
+**Checkpoint 1 is complete. M08 is implemented and awaiting maintainer review.** M07 and M07-R1 were independently reviewed, approved and merged at `d9920eb`. The approved baseline was 334 passing tests on each interpreter with zero skips. This M08-only session began on clean `main` synchronized with `origin/main` at that revision. The acceptance gate is supervised synthetic capture with bounded transfer, defensible worker cleanup, verified original publication and reference replay. [M08 specification](docs/M08_Supervision.md)
 
 ## Recovery baseline and completed milestones
 
@@ -16,7 +16,7 @@ Local baseline on 2026-12-08: main and the locally recorded origin/main at a1f55
 | 05-B · Executable evidence contract | c90bf7a, merged at f6c9be3 | Maintainer approved | Versioned schemas, bounded descriptor-relative verification, immutable snapshot, derived validation and synthetic conformance suite. |
 | 05-B-R1 · Independent review corrections | f6c9be3 on main | Maintainer approved, including verifier profile amendment | V1.0 verification corrections and operator transfer workflow with regression coverage. |
 | 06 · CLI and configuration | 78759a5 on main | Maintainer approved and merged | Public offline verification and supplied-analysis validation, private path selection, immutable bounded configuration and reserved collect surface. |
-| 07 · Persistence and recovery | `b8f3b28` plus M07-R1 working tree | Provisionally accepted, corrections verified locally | Coordinator-owned synthetic capture, explicit recovery, atomic publication and separate fixture replay. |
+| 07 · Persistence and recovery | `d9920eb` on main | Maintainer approved M07 and M07-R1 | Coordinator-owned synthetic capture, explicit recovery, atomic publication and separate fixture replay. |
 
 ## Approved decisions
 
@@ -28,8 +28,8 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M08 collector supervision | 07 | Bundled registry and bounded worker protocol. Test cycles, deterministic ordering, pruning of required dependencies, optional dependencies, crash, timeout and descendant cleanup. | 4–6 |
-| Before M09 · bounded competitive gap assessment | M07, alongside M08 planning | Compare a small set of equivalent investigation workflows on documented scenarios. Record coverage, detection quality, false alerts, evidence links, analyst effort, resources and setup complexity. Use observed gaps to prioritize collectors and detections. M17 retains formal benchmarking. | Bounded planning task |
+| 2 · M08 collector supervision | 07 | Implemented and locally qualified. Independent review and maintainer disposition pending. | Review |
+| Before M09 · bounded competitive gap assessment | M08 approval | Compare a small set of equivalent investigation workflows on documented scenarios. Record coverage, detection quality, false alerts, evidence links, analyst effort, resources and setup complexity. Use observed gaps to prioritize collectors and detections. M17 retains formal benchmarking. | Bounded planning task |
 | 2 · M09 Linux collection | 08, bounded gap assessment | Scoped process, socket, account, selected persistence and authentication sources. Exercise ordinary-user and restricted visibility cases. Track source version, acquisition window and missing prerequisites. | 5–8 |
 | 2 · M10 parsing and normalization | 05-B, 09 | Parsers for M09 with golden Linux samples, typed entities, identity and coverage propagation. Validate malformed and ambiguous data, namespace restrictions, PID reuse and supported source variants. **Linux investigation engine gate** on named test images. | 4–6 |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
@@ -48,7 +48,7 @@ Later scope includes external plugin trust, stronger worker confinement, custody
 | Decision | Owner and deadline | Working direction and effect |
 |---|---|---|
 | Storage qualification beyond M07 | Storage maintainer · M14 | Local ext4 synthetic runs exercised no-replace rename, synchronization and process death. Qualify sustained fault conditions, real quota exhaustion, power interruption, device caches and target images separately. |
-| IPC framing and privilege/confinement profiles | Collector maintainer · M08 | Bounded length-delimited data and a supervised process tree. Identify OS conditions where termination or cleanup cannot be guaranteed, and qualify any stronger isolation separately. |
+| Broader worker containment qualification | Collector maintainer · M14 | M08 exercises unprivileged, trusted same-group workers. Stronger confinement and qualification across distributions require separate work. |
 | Rule grammar, time skew and identity joins | Detection maintainers · M10–11 | Use curated deterministic rules and conservative joins. The M06 CLI fixes JSON configuration version 1 and stable exit codes. Any additional configuration format requires its own bounded grammar. |
 | License, reproducible build toolchain, qualification images and benchmark hardware | Release maintainer · M14–15 | Pin dated images and dependencies and publish build and measurement inputs. License selection blocks distribution. |
 | AI field policy and model choice, HTML/PDF renderer, custody and export design | Security and reporting maintainers · M12, M16 or before feature release | Test prompt injection, unsupported claims and disclosure boundaries. Select a local offline renderer and audit its resource-loading behavior. External signed custody and encrypted export remain unscheduled. |
@@ -180,9 +180,24 @@ the distribution matrix and same-device bind mounts remain unqualified.
 The checkpoint and committed staging closure remain available for repeat
 recovery. Operators manage abandoned derived candidates and retained outputs.
 
+### M08 implementation and qualification
+
+M08 preserves the four-slot plan, schema versions and frozen replay profile. A durable invocation now precedes each bundled worker launch. The coordinator admits complete, scope-checked bytes through M07 before accepting a worker terminal outcome. Independent dispatch continues after a worker-only failure. The public CLI and M07 recovery demonstrations retain their existing configuration and exit meanings. [Interface, failure mapping and containment boundary](docs/M08_Supervision.md)
+
+Qualification used CPython 3.14.10 and 3.11.15 on Kali Rolling 2026.4, x86-64 Linux 7.2.15+kali-amd64, as UID 1000 with zero effective capabilities. Writer tests used private synthetic cases on ext4 under the existing `/var/tmp/linvest-m07-4qIDSj6J` parent. Reader tests also use tmpfs. The frozen manifest's observation times describe its demo epoch.
+
+| Gate | Evidence |
+|---|---|
+| Primary regression | `LINVEST_TEST_EXT_PARENT=<ext4 parent> .venv/bin/pytest -q -ra --durations=15` passed 371 cases in 50.48 seconds, zero skips. All 334 prior cases ran. |
+| Installed regression | From /tmp with PYTHONPATH unset and the same test parent, the persistent 3.11.15 interpreter ran `python -I -m pytest -q -ra --durations=15 -o pythonpath= /home/kali/linvest/tests`. All 371 cases passed in 48.94 seconds, zero skips. |
+| Process lifecycle | With a 1.25-second test deadline, the primary ignored-TERM peer completed its test in 1.35 seconds and was reaped after SIGKILL. The retained-pipe case completed in 1.27 seconds with leader exit 0 and an independently waited descendant exit by SIGKILL. The test suite also exercises cancellation, SIGINT during launch, address-space exhaustion, truncated frames, failure after admission and descriptor cleanup. |
+| Static analysis | Ruff lint, format check, security selection on src/linvest and strict mypy passed. Mypy checked 17 modules for Python 3.11. |
+| Golden data and dependencies | Eight checksums passed. Independent `jq -cS .payload analysis.json` matched payload.golden.json byte for byte. Offline uv lock, locked sync check and both environment dependency checks passed. The lock and schemas have no diff. |
+| Distribution | Cached `uv build --offline --wheel` and `uv pip install --offline --no-deps --reinstall` succeeded. Wheel SHA-256 `7f1b1340925a2b2fd3cc551316757ec51a5d3479a4ca4126101fd9a84cddd1a7`. Every packaged linvest file matched the installed file and the source byte for byte. An isolated import from /tmp resolved the worker under the compatibility environment's lib/python3.11/site-packages/linvest. |
+| Installed CLI | Synthetic capture published 82 bytes. Independent manifest SHA-256 `cb2482b756425610217eb785ef94c52164c50797489c9f7ddfa933dc2d519d5d` matched verify. Process, socket and static were success/complete. Auth was skipped/unavailable. Replay and analyze both returned 0. Interruption at socket returned 130. Recover and verify returned 1 with 31 bytes. Repeat recovery returned existing_synced. Plain collect returned 6. |
+
+Startup denial and coordinator descriptor exhaustion were fault-injected. Worker processes, cancellation, signals, EOF handling, virtual-address allocation failure and the retained-pipe descendant ran on actual Linux. Remaining limits include same-UID access, trusted kernel/procfs and storage, group escapes, abrupt parent death, uninterruptible tasks, synchronous coordinator I/O and the untested distribution matrix. Independent review and maintainer approval remain open.
+
 ## Next actionable task
 
-Review the M07-R1 diff and local Checkpoint 1 evidence for final approval. After approval and separate
-authorization, implement M08 bounded supervised worker delivery against the
-coordinator interface. Complete the scheduled bounded gap assessment before
-choosing the M09 collector set. M17 owns formal comparative benchmarking.
+Review and disposition the uncommitted M08 implementation. After approval, conduct the bounded competitive gap assessment before selecting M09 collectors. Formal comparative benchmarking remains under M17.

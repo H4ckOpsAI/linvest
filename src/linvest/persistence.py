@@ -12,7 +12,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, fields
 
-from . import storage, synthetic
+from . import registry, storage, supervision, synthetic
 from .contract import (
     DEFAULT_LIMITS,
     Budget,
@@ -150,7 +150,9 @@ class Checkpoint:
         if not sealed:
             require(manifest["state"] == "incomplete", "checkpoint.phase")
             failed = [
-                r["attempt_id"] for r in manifest["attempts"] if r["status"] == "failed"
+                r["attempt_id"]
+                for r in manifest["attempts"]
+                if r["status"] == "failed" and r["ended_utc"] is None
             ]
             require(failed == ([active] if active else []), "checkpoint.active")
         budget.tick()
@@ -329,10 +331,23 @@ class Transaction:
         expected = synthetic.terminal(
             active["slot_id"], active["attempt_id"], active["retry_of"]
         )
+        if row.get("status") == "skipped" and row.get("reasons") == [
+            "dependency_unavailable"
+        ]:
+            expected = synthetic.withheld(expected, "dependency_unavailable")
+        # Commit revalidates prerequisite eligibility against earlier dispositions.
         require(row == expected, "synthetic.terminal")
         updated = dict(
             state.manifest, attempts=[*state.manifest["attempts"][:-1], expected]
         )
+        self.commit(Checkpoint(updated, state.limits))
+
+    def worker_failure(self, reason: str) -> None:
+        state = self.state
+        require(state.active is not None and not self.transfer_open, "checkpoint.phase")
+        active = state.manifest["attempts"][-1]
+        row = synthetic.failed(active, reason)
+        updated = dict(state.manifest, attempts=[*state.manifest["attempts"][:-1], row])
         self.commit(Checkpoint(updated, state.limits))
 
     def seal(self, reason: str | None = None) -> None:
@@ -648,6 +663,34 @@ def recover(case: int, stage: str, limits: Limits = DEFAULT_LIMITS) -> Publicati
         return tx.publish(recovery=exists, objects=objects)
 
 
+def _acquire(
+    tx: Transaction,
+    collector: registry.Collector,
+    aid: str,
+    retry: bool,
+    terminal: Document,
+) -> None:
+    metadata = synthetic.descriptor(collector.slot, aid, retry)
+    scope = terminal["scopes"][0]
+    inv = supervision.Invocation(
+        collector,
+        aid,
+        scope["scope_id"],
+        scope["observed"],
+        metadata["length"],
+    )
+    deadline = (
+        tx.started + tx.state.manifest["context"]["limits"]["attempt_duration_ns"] / 1e9
+    )
+
+    def admit(data: bytes) -> None:
+        if sha(data) != metadata["sha256"]:
+            raise supervision.WorkerFailure("malformed_input")
+        tx.accept(metadata, (data,), observed=scope["observed"])
+
+    supervision.supervise(inv, tx.budget, deadline, admit)
+
+
 def capture(
     case: int,
     stage: str,
@@ -658,30 +701,33 @@ def capture(
 ) -> Publication:
     with transaction(case, stage, create=True, limits=limits) as tx:
         previous = None
-        order = (
-            ("process", "socket", "static", "static", "auth")
-            if retry_static
-            else synthetic.SLOTS
-        )
+        order = registry.effective(tx.state.manifest["plan"])
+        if retry_static:
+            order.insert(3, order[2])
+        statuses: dict[str, str] = {}
         try:
-            for i, slot in enumerate(order):
+            for i, collector in enumerate(order):
+                slot = collector.slot
                 if interrupt_at == "before-auth" and slot == "auth":
                     raise KeyboardInterrupt
                 retry = previous if i == 3 and slot == "static" else None
+                reason = collector.withheld(statuses)
                 aid = tx.start(slot, retry)
                 if slot == interrupt_at:
                     raise KeyboardInterrupt
-                if slot != "auth":
-                    data = synthetic.STREAMS[slot]
-                    metadata = synthetic.descriptor(slot, aid, retry is not None)
-                    tx.accept(
-                        metadata,
-                        (data[:8], data[8:]),
-                        observed=synthetic.terminal(slot, aid, retry)["scopes"][0][
-                            "observed"
-                        ],
-                    )
-                tx.finish(synthetic.terminal(slot, aid, retry))
+                terminal = synthetic.terminal(slot, aid, retry)
+                if reason is None:
+                    try:
+                        _acquire(tx, collector, aid, retry is not None, terminal)
+                    except supervision.WorkerFailure as failure:
+                        tx.worker_failure(str(failure))
+                        statuses[collector.identifier] = "failed"
+                        previous = aid
+                        continue
+                else:
+                    terminal = synthetic.withheld(terminal, reason)
+                tx.finish(terminal)
+                statuses[collector.identifier] = terminal["status"]
                 previous = aid
         except (OSError, Rejected) as error:
             # Never retry a failed checkpoint replacement using stale in-memory state.
@@ -703,6 +749,8 @@ def _stop_reason(error: OSError | Rejected) -> str:
             if error.errno in (errno.ENOSPC, errno.EDQUOT)
             else "write_error"
         )
+    if error.diagnostic.code.startswith("supervisor."):
+        return "worker_failed"
     if not error.diagnostic.code.startswith("limit."):
         return "malformed_input"
     return {

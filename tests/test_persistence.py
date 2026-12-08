@@ -587,6 +587,12 @@ def test_cli_offline_lifecycle(workspace):
         code = """
 import sys
 def deny(event,args):
+    if event == 'subprocess.Popen' and sys.argv[1] == 'collect':
+        exe, argv, cwd, env = args
+        if (exe == sys.executable and argv[:5] == [exe,'-I','-B','-m','linvest.worker']
+                and len(argv) == 7 and argv[5] in ('process','socket','static')
+                and cwd == '/' and env == {}):
+            return
     if event.startswith(('socket.','subprocess.','os.exec','os.spawn','os.system')):
         raise RuntimeError(event)
 sys.addaudithook(deny)
@@ -1181,3 +1187,65 @@ def test_replay_validation_charges_original_verification_and_analysis(
     assert [path.name for path in (workspace / "analyses").iterdir()] == [
         first.analysis_id
     ]
+
+
+@pytest.mark.parametrize("profile,observed", [("late", True), ("interrupted", False)])
+def test_worker_failure_continues_independent_capture(
+    workspace, monkeypatch, profile, observed
+):
+    from dataclasses import replace
+
+    from linvest import registry, supervision
+
+    launch = supervision._launch
+    children = []
+
+    def selected(inv):
+        if inv.collector.slot != "process":
+            return launch(inv)
+        child = subprocess.Popen(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(Path(__file__).with_name("worker_faults.py").resolve()),
+                profile,
+                "process",
+                inv.attempt,
+            ],
+            cwd="/",
+            env={},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(supervision, "_launch", selected)
+    process, socket, static, auth = registry.BUNDLED
+    monkeypatch.setattr(
+        registry,
+        "BUNDLED",
+        (process, replace(socket, required=(process.identifier,)), static, auth),
+    )
+    with opened(workspace) as fd:
+        pub = p.capture(fd, STAGE)
+        result = admitted(workspace, pub)
+        assert p.recover(fd, STAGE).disposition == "existing_synced"
+    coverage = {r.slot_id: r for r in result.coverage}
+    first, dep, independent, skipped = (coverage[slot] for slot in synthetic.SLOTS)
+    assert (first.attempt_status, first.coverage, first.reasons) == (
+        ("timed_out", "partial", ("time_limit",))
+        if observed
+        else ("failed", "unknown", ("malformed_input",))
+    )
+    assert dep.attempt_status == "skipped" and dep.reasons == (
+        "dependency_unavailable",
+    )
+    assert (
+        independent.attempt_status == "success" and skipped.attempt_status == "skipped"
+    )
+    assert pub.logical_bytes == 17 + 31 * observed
+    assert children[0].returncode is not None

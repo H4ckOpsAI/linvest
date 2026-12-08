@@ -29,3 +29,7 @@ target-version = "py311"
 python_version = "3.11"
 strict = true
 files = ["src"]
+
+[tool.ruff.lint.per-file-ignores]
+# The supervisor launches only the installed interpreter and fixed worker module.
+"src/linvest/supervision.py" = ["S404", "S603"]
