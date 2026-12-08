@@ -159,6 +159,12 @@ def _frame(data: bytes, budget: Budget) -> None:
     require(not stack, "json.syntax")
 
 
+def check_framing(data: bytes, budget: Budget) -> None:
+    """Apply a second set of bounds to an already decoded document."""
+    require(len(data) <= budget.limits.metadata_bytes, "limit.metadata")
+    _frame(data, budget)
+
+
 def _pairs(pairs: list[tuple[str, Any]]) -> Document:
     result: Document = {}
     for name, value in pairs:

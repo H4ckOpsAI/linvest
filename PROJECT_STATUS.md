@@ -1,6 +1,6 @@
 # Linvest project status
 
-**Checkpoint 1 is complete. The maintainer approved M01–M08 and their correction cycles at `364887d` on main. M09-A is implemented in the working tree for review.** The authorized scope is generalized acquisition infrastructure exercised with generated non-host data. Its acceptance gate is bounded multi-artifact streaming, profile-bound recovery, defensible per-scope progress, reference CLI compatibility and offline qualification on both interpreters. [M09-A contract](docs/M09A_Acquisition_Infrastructure.md)
+**Checkpoint 1 is complete. The maintainer approved M01–M08 and their correction cycles at `364887d` on main. M09-A is provisionally accepted. Its M09-A-R1 corrections are in the working tree for final maintainer review.** The authorized scope is generalized acquisition infrastructure exercised with generated non-host data. Its acceptance gate is bounded multi-artifact streaming, profile-bound recovery, defensible per-scope progress, reference CLI compatibility and offline qualification on both interpreters. [M09-A contract](docs/M09A_Acquisition_Infrastructure.md)
 
 ## Recovery baseline and completed milestones
 
@@ -28,7 +28,7 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M09-A infrastructure | Approved M08-R1 and initial documentation review | Implemented and exercised on local ext4. Maintainer review pending. | Review |
+| 2 · M09-A infrastructure | Approved M08-R1 and initial documentation review | Provisionally accepted at `3f6a217`. M09-A-R1 review and local ext4 qualification follow below. | Review |
 | 2 · M09-B host and volatile evidence | M09-A approval | Host/acquisition context, process and socket observations, namespace and identity context. Exercise restricted visibility, changing sources and missing identity. | Separate authorization |
 | 2 · M09-C identity, configuration and persistence | M09-B | Local accounts, privilege configuration, cron, systemd services and timers, selected SSH authorization metadata and authentication evidence. | Separate authorization |
 | 2 · M10 parsing and normalization | 05-B, 09 | Parsers for M09 with golden Linux samples, typed entities, identity and coverage propagation. Validate malformed and ambiguous data, namespace restrictions, PID reuse and supported source variants. **Linux investigation engine gate** on named test images. | 4–6 |
@@ -240,6 +240,26 @@ The installed acquisition registry pairs the reference implementation with an in
 
 Qualification ran as UID 1000 on x86-64 Linux 7.2.15+kali-amd64 with Ruff 0.17.6, mypy 1.20.2 and uv 0.11.7. Writer qualification used private case directories under `/var/tmp/linvest-m07-4qIDSj6J` on local ext4. No real host collection or comparative benchmark ran. Execution remains trusted same-UID with process-group containment. Synchronous I/O latency, real power loss, real quota exhaustion, additional distributions, whole-process RSS and external audit remain open qualification limits. The new internal profile intentionally discards uncommitted prefixes. A future live profile must justify its own source contracts, visibility, intervals, methods and ceilings.
 
+## M09-A-R1 independent review
+
+The correction cycle began from a clean `review/m09a-acquisition-infrastructure` at `3f6a217`. Its approved main baseline was `364887d`. The cycle covered synthetic streaming admission and explicit recovery. Version 1 reference recovery and replay remain part of the regression gate. [Admission and recovery specification](docs/M09A_Acquisition_Infrastructure.md#admission-durability-and-recovery)
+
+| Finding | Disposition and regression evidence |
+|---|---|
+| R1 | The post-install attempt deadline is a defensible admission boundary. Added checks before transfer creation, at transfer end, after the temporary file sync and before scope checkpoint authorization. When an authorized checkpoint encounters attempt expiry during preparation, temporary snapshot storage, replacement or sync, the admitted evidence is retained. Injected investigation expiry before replacement preserves the earlier snapshot. Expiry during replacement or sync allows both directory syncs to finish, then returns the run-limit failure. A real worker peer exercises scope validation expiry and later expiry during the authorized scope checkpoint. The existing late object-install and M08-R1 cleanup cases still apply. |
+| R2 | Fixed creation below the four-entry staging floor and disposal of an entry-rejected stream. Kept the historical committed-entry ceiling and separate current aggregate traversal ceiling. At five entries, two acquisitions of one digest succeed and a second digest is rejected. Pending prefix and installed orphan cases reopen at six entries, a failed checkpoint replacement at seven, and a complete interrupted candidate at ten. Each one-below recovery rejects before cleanup. Verified original bytes exclude uncommitted evidence. An older empty checkpoint with a recorded three-entry ceiling reopens with four current entries. |
+| R3 | Version 2 had applied historical byte limits to crash residue and repeated full decode, schema and semantic validation whenever limits changed. Recovery now checks recorded limits against the committed acquisition and current limits against present residue. One schema and semantic pass runs with shared invocation accounting. A historical framing pass runs for tighter recorded framing limits and also charges the parent. Regressions cover lower acquisition settings, tighter current metadata, work, artifact and physical limits, forged historical physical, entry, depth, reference and work limits, shared parent time and work, and deduplicated recovery under a current physical ceiling below the historical reservation. |
+
+| Gate | Result |
+|---|---|
+| CPython 3.14.10 source | `.venv/bin/pytest -q -ra` passed 460 cases in 74.83 s with zero skips. The suite retains 435 baseline cases and adds 25. |
+| CPython 3.11.15 installed wheel | From `/tmp` with `PYTHONPATH` unset, `python -I -m pytest -q -ra -o pythonpath= /home/kali/linvest/tests` passed 460 cases in 67.37 s with zero skips. The isolated import resolved to `site-packages`. |
+| Static checks | Ruff 0.17.6 lint, format check and `--select S src/linvest` passed. Strict mypy 1.20.2 passed for 18 source modules. |
+| Frozen data | All eight checksums passed. Independent `jq -cS .payload analysis.json` matched `payload.golden.json` byte for byte. |
+| Dependencies and wheel | uv 0.11.7 offline lock and locked sync checks and both environment dependency checks passed. Offline build and reinstall succeeded. All 25 installed package files matched the wheel and the source. Wheel SHA-256 `e30065f1577d00f92141cf64256bb9cf999a6be60a816630c0a809ce6702898d`. |
+
+Qualification used UID 1000 and local ext4 under `/var/tmp/linvest-m07-4qIDSj6J` on x86-64 Linux 7.2.15+kali-amd64. Deadlines remain cooperative around synchronous I/O. Explicit recovery needs current headroom for actual staged and candidate entries and work. Recorded limits and checksums cannot demonstrate historical elapsed time or cumulative acquisition work. Real power loss, quota exhaustion, hostile-kernel behavior and broader platform qualification remain open.
+
 ## Next actionable task
 
-Maintainer review of the M09-A working-tree changes precedes M09-B. The next collection objective is host/acquisition context, processes, sockets and relevant namespace identity, including denied and incomplete observations. The roadmap above records M09-C and later work.
+The maintainer can review M09-A-R1 for final M09-A approval. M09-B remains a separately authorized objective covering host/acquisition context, processes, sockets and relevant namespace identity, including denied and incomplete observations.

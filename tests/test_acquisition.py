@@ -413,3 +413,359 @@ def test_deadline_during_object_install(workspace, monkeypatch):
         )
         assert doc["artifacts"] == [] and doc["reasons"] == ["time_limit"]
         assert doc["attempts"][0]["status"] == "timed_out"
+
+
+@pytest.mark.parametrize("phase", ["prepare", "store", "replace", "sync"])
+@pytest.mark.parametrize("clock", ["attempt", "run"])
+def test_admission_checkpoint_deadlines(workspace, monkeypatch, phase, clock):
+    now = 100.0
+    monkeypatch.setattr(p.time, "monotonic", lambda: now)
+
+    def expire():
+        nonlocal now
+        now += 6 if clock == "attempt" else 11
+
+    with opened(workspace) as fd:
+        with begin(fd) as tx:
+            tx.start("generated")
+            before = checkpoint(workspace).read_bytes()
+            if phase == "prepare":
+                encode = p.Checkpoint.encode
+
+                def late(state):
+                    data = encode(state)
+                    expire()
+                    return data
+
+                monkeypatch.setattr(p.Checkpoint, "encode", late)
+            elif phase == "store":
+                store = storage.store_file
+
+                def late(*args):
+                    store(*args)
+                    expire()
+
+                monkeypatch.setattr(storage, "store_file", late)
+            elif phase == "replace":
+                replace = os.replace
+
+                def late(*args, **kwargs):
+                    result = replace(*args, **kwargs)
+                    expire()
+                    return result
+
+                monkeypatch.setattr(os, "replace", late)
+            else:
+                sync = os.fsync
+                synced = []
+
+                def late(fd):
+                    sync(fd)
+                    if (
+                        fd in (tx.root, tx.tmp)
+                        and checkpoint(workspace).read_bytes() != before
+                    ):
+                        synced.append(fd)
+                        if fd == tx.root:
+                            expire()
+
+                monkeypatch.setattr(os, "fsync", late)
+            if clock == "run":
+                with pytest.raises(Rejected, match="limit.time"):
+                    tx.admit_stream(META, iter([b"original"]))
+            else:
+                tx.admit_stream(META, iter([b"original"]))
+            visible = clock == "attempt" or phase in ("replace", "sync")
+            assert (checkpoint(workspace).read_bytes() != before) == visible
+            assert bool(tx.state.manifest["artifacts"]) == visible
+            assert tx.checkpoint_failed == (clock == "run" and phase == "store")
+            if phase == "sync":
+                assert synced == [tx.root, tx.tmp]
+        monkeypatch.undo()
+        verified = admitted(workspace, p.recover(fd, STAGE)).snapshot
+        assert list(verified.objects.values()) == ([b"original"] if visible else [])
+
+
+def test_expiry_at_stream_end_discards_prefix(workspace, monkeypatch):
+    now = 100.0
+    monkeypatch.setattr(p.time, "monotonic", lambda: now)
+
+    def late_end():
+        nonlocal now
+        yield b"prefix"
+        now += 5
+
+    with opened(workspace) as fd, begin(fd) as tx:
+        tx.start("generated")
+        with pytest.raises(supervision.WorkerFailure, match="time_limit"):
+            tx.admit_stream(META, late_end())
+        assert not tx.transfer_open
+        assert not os.listdir(tx.tmp) and not os.listdir(tx.blobs)
+        assert not tx.state.manifest["artifacts"]
+
+
+@pytest.mark.parametrize("phase", ["claim", "checkpoint"])
+def test_scope_deadline_preserves_admitted_evidence(workspace, monkeypatch, phase):
+    peer(monkeypatch, "failed")
+    now = 100.0
+    monkeypatch.setattr(p.time, "monotonic", lambda: now)
+    if phase == "claim":
+        observe = type(PROFILE).observation
+
+        def late(self, row, claim):
+            nonlocal now
+            progress = observe(self, row, claim)
+            now += 5
+            return progress
+
+        monkeypatch.setattr(type(PROFILE), "observation", late)
+    else:
+        commit = p.Transaction.commit
+
+        def late(tx, state):
+            nonlocal now
+            if state.active and state.manifest["attempts"][-1]["scopes"][0][
+                "reasons"
+            ] == ["source_absent"]:
+                now += 5
+            commit(tx, state)
+
+        monkeypatch.setattr(p.Transaction, "commit", late)
+    with opened(workspace) as fd:
+        pub = capture(fd)
+        snapshot = admitted(workspace, pub).snapshot
+    row = json.loads(snapshot.manifest_bytes)["attempts"][0]
+    assert row["status"] == "timed_out" and row["reasons"] == ["time_limit"]
+    assert row["scopes"][0]["coverage"] == "partial"
+    assert row["scopes"][0]["reasons"] == [
+        "time_limit" if phase == "claim" else "source_absent"
+    ]
+    assert list(snapshot.objects.values()) == [b"saved"]
+
+
+def test_exact_stream_stage_entry_limits(workspace):
+    with opened(workspace) as fd:
+        with (
+            pytest.raises(Rejected, match="limit.entries"),
+            begin(fd, limits=Limits(directory_entries=3)),
+        ):
+            pytest.fail("an unrecoverable transaction was created")
+        assert not list(workspace.iterdir())
+        with begin(fd, limits=Limits(directory_entries=5)) as tx:
+            tx.start("generated")
+            tx.admit_stream(META, iter([b"same"]))
+            tx.admit_stream(dict(META, member=1), iter([b"same"]))
+            with pytest.raises(Rejected, match="limit.entries"):
+                tx.admit_stream(dict(META, scope="secondary"), iter([b"different"]))
+            assert not tx.transfer_open and not os.listdir(tx.tmp)
+            assert len(os.listdir(tx.blobs)) == 1
+            assert len(tx.state.manifest["artifacts"]) == 2
+        with pytest.raises(Rejected, match="limit.entries"):
+            p.recover(fd, STAGE, Limits(directory_entries=4))
+        pub = p.recover(fd, STAGE, Limits(directory_entries=5))
+        assert pub.logical_bytes == 8
+        assert list(admitted(workspace, pub).snapshot.objects.values()) == [b"same"]
+
+
+@pytest.mark.parametrize(
+    "phase,entries", [("prefix", 6), ("install", 6), ("replace", 7)]
+)
+def test_stream_stage_residue_exact_entries(workspace, monkeypatch, phase, entries):
+    def interrupted():
+        yield b"excluded"
+        raise KeyboardInterrupt
+
+    with opened(workspace) as fd:
+        with begin(fd, limits=Limits(directory_entries=6)) as tx:
+            tx.start("generated")
+            tx.admit_stream(META, iter([b"committed"]))
+            before = checkpoint(workspace).read_bytes()
+            with monkeypatch.context() as m:
+                if phase == "install":
+                    install = tx.install_object
+
+                    def stop(*args):
+                        install(*args)
+                        raise KeyboardInterrupt
+
+                    m.setattr(tx, "install_object", stop)
+                elif phase == "replace":
+
+                    def stop(*args, **kwargs):
+                        raise OSError(errno.EIO, "checkpoint replacement failed")
+
+                    m.setattr(os, "replace", stop)
+                with pytest.raises(
+                    OSError if phase == "replace" else KeyboardInterrupt
+                ):
+                    tx.admit_stream(
+                        dict(META, member=1),
+                        interrupted() if phase == "prefix" else iter([b"excluded"]),
+                    )
+        residue = set(stage(workspace).rglob("*"))
+        assert len(residue) == entries
+        with pytest.raises(Rejected, match="limit.entries"):
+            p.recover(fd, STAGE, Limits(directory_entries=entries - 1))
+        assert set(stage(workspace).rglob("*")) == residue
+        assert checkpoint(workspace).read_bytes() == before
+        pub = p.recover(fd, STAGE, Limits(directory_entries=entries))
+        assert list(admitted(workspace, pub).snapshot.objects.values()) == [
+            b"committed"
+        ]
+        assert not list((stage(workspace) / "tmp").iterdir())
+
+
+def test_stream_candidate_exact_operational_entry_boundary(workspace, monkeypatch):
+    with opened(workspace) as fd:
+        with begin(fd, limits=Limits(directory_entries=5)) as tx:
+            tx.start("generated")
+            tx.admit_stream(META, iter([b"committed"]))
+            tx.seal("interrupted")
+            with monkeypatch.context() as m:
+
+                def stop(*args):
+                    raise KeyboardInterrupt
+
+                m.setattr(storage, "rename_new", stop)
+                with pytest.raises(Rejected, match="publication.rename_failed"):
+                    tx.publish()
+        before = checkpoint(workspace).read_bytes()
+        candidate = stage(workspace) / "tmp" / ("bundle-" + STAGE)
+        contents = {
+            path: path.read_bytes() for path in candidate.rglob("*") if path.is_file()
+        }
+        with pytest.raises(Rejected, match="limit.entries"):
+            p.recover(fd, STAGE, Limits(directory_entries=9))
+        assert checkpoint(workspace).read_bytes() == before
+        assert all(path.read_bytes() == data for path, data in contents.items())
+        pub = p.recover(fd, STAGE, Limits(directory_entries=10))
+        assert not candidate.exists()
+        assert list(admitted(workspace, pub).snapshot.objects.values()) == [
+            b"committed"
+        ]
+
+
+def test_recovery_stream_residue_uses_current_byte_limits(workspace):
+    historical = Limits(
+        artifact_bytes=5, physical_bytes=10, logical_bytes=20, work=7000, seconds=2
+    )
+    with opened(workspace) as fd:
+        with begin(fd, limits=historical) as tx:
+            tx.start("generated")
+            tx.admit_stream(META, iter([b"exact"]))
+            tx.admit_stream(dict(META, member=1), iter([b"exact"]))
+        root = stage(workspace)
+        orphan = root / "raw/sha256" / p.sha(b"orphan")
+        pending = root / "tmp" / ("object-" + "b" * 32)
+        for path, data in ((orphan, b"orphan"), (pending, b"pending")):
+            path.touch(mode=0o600)
+            path.write_bytes(data)
+        before = checkpoint(workspace).read_bytes()
+        for limits, error in (
+            (Limits(artifact_bytes=6), "limit.artifact"),
+            (Limits(physical_bytes=17), "limit.physical"),
+            (Limits(work=10), "limit.work"),
+            (Limits(metadata_bytes=len(before) - 1), "limit.metadata"),
+        ):
+            with pytest.raises(Rejected, match=error):
+                p.recover(fd, STAGE, limits)
+            assert checkpoint(workspace).read_bytes() == before
+            assert (
+                pending.read_bytes() == b"pending" and orphan.read_bytes() == b"orphan"
+            )
+        current = Limits(artifact_bytes=7, physical_bytes=18)
+        pub = p.recover(fd, STAGE, current)
+        assert pub.logical_bytes == 10
+        assert p.recover(fd, STAGE, current).disposition == "existing_synced"
+        assert list(admitted(workspace, pub).snapshot.objects.values()) == [b"exact"]
+        recovered = json.loads(checkpoint(workspace).read_bytes())["body"]
+        assert recovered["limits"] == json.loads(before)["body"]["limits"]
+        assert orphan.read_bytes() == b"orphan" and not pending.exists()
+
+
+@pytest.mark.parametrize(
+    "field,value,error",
+    [
+        ("physical_bytes", 9, "checkpoint.acquisition_physical"),
+        ("directory_entries", 4, "checkpoint.acquisition_entries"),
+        ("depth", 2, "limit.depth"),
+        ("references", 1, "limit.references"),
+        ("work", 1, "limit.work"),
+    ],
+)
+def test_recovery_does_not_relax_historical_limits(workspace, field, value, error):
+    with opened(workspace) as fd:
+        with begin(fd) as tx:
+            tx.start("generated")
+            tx.admit_stream(META, iter([b"exact"]))
+            tx.admit_stream(dict(META, member=1), iter([b"exact"]))
+        cp = checkpoint(workspace)
+        doc = json.loads(cp.read_bytes())
+        body = doc["body"]
+        body["limits"][field] = value
+        if field == "work":
+            body["manifest"]["context"]["limits"]["attempt_work"] = value
+        doc["sha256"] = p.sha(deterministic_bytes(body))
+        data = deterministic_bytes(doc)
+        cp.write_bytes(data)
+        with pytest.raises(Rejected, match=error):
+            p.recover(fd, STAGE)
+        assert cp.read_bytes() == data
+        assert not list((workspace / "bundles").iterdir())
+
+
+def test_changed_limits_share_recovery_work_and_time(workspace, monkeypatch):
+    from linvest.contract import Budget
+
+    now = 100.0
+    monkeypatch.setattr(p.time, "monotonic", lambda: now)
+    with opened(workspace) as fd:
+        with begin(fd, limits=Limits(depth=16, seconds=1, work=7000)) as tx:
+            tx.start("generated")
+            tx.admit_stream(META, iter([b"exact"]))
+        data = checkpoint(workspace).read_bytes()
+        current = Budget(Limits())
+        p.Checkpoint.parse(data, STAGE, current)
+        used = current.limits.work - current.remaining
+        with pytest.raises(Rejected, match="limit.work"):
+            p.Checkpoint.parse(data, STAGE, Budget(Limits(work=used - 1)))
+        validate = type(PROFILE).validate
+
+        def late(*args):
+            nonlocal now
+            validate(*args)
+            now += 2
+
+        monkeypatch.setattr(type(PROFILE), "validate", late)
+        # A completed validation can exceed the recorded acquisition time
+        # while remaining within the current invocation's deadline.
+        p.Checkpoint.parse(data, STAGE, Budget(Limits(seconds=3)))
+        with pytest.raises(Rejected, match="limit.time"):
+            p.recover(fd, STAGE, Limits(seconds=1))
+        assert checkpoint(workspace).read_bytes() == data
+        assert not list((workspace / "bundles").iterdir())
+
+
+def test_recovery_accepts_legacy_empty_stream_checkpoint(workspace):
+    with opened(workspace) as fd:
+        with begin(fd, limits=Limits(directory_entries=4)):
+            pass
+        cp = checkpoint(workspace)
+        doc = json.loads(cp.read_bytes())
+        doc["body"]["limits"]["directory_entries"] = 3
+        doc["sha256"] = p.sha(deterministic_bytes(doc["body"]))
+        cp.write_bytes(deterministic_bytes(doc))
+        pub = p.recover(fd, STAGE, Limits(directory_entries=4))
+        assert pub.capture_state == "incomplete"
+        assert not admitted(workspace, pub).snapshot.objects
+
+
+def test_current_physical_limit_covers_closure_after_historical_dedup(workspace):
+    with opened(workspace) as fd:
+        with begin(fd, limits=Limits(physical_bytes=10)) as tx:
+            tx.start("generated")
+            tx.admit_stream(META, iter([b"exact"]))
+            tx.admit_stream(dict(META, member=1), iter([b"exact"]))
+        pub = p.recover(fd, STAGE, Limits(physical_bytes=5))
+        assert pub.logical_bytes == 10 and pub.physical_bytes == 5
+        assert list(admitted(workspace, pub).snapshot.objects.values()) == [b"exact"]

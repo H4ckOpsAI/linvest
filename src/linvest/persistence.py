@@ -10,7 +10,7 @@ import re
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 
 from . import profiles, registry, storage, supervision, synthetic
 from .contract import (
@@ -19,6 +19,7 @@ from .contract import (
     Document,
     Limits,
     Rejected,
+    check_framing,
     decode,
     deterministic_bytes,
     require,
@@ -30,6 +31,9 @@ from .reader import Snapshot, _verify_bundle
 
 HEX = re.compile("[a-f0-9]{32}")
 DIGEST = re.compile("[a-f0-9]{64}")
+# raw, tmp, checkpoint.json and raw/sha256, before counting digest objects.
+STAGE_ENTRIES = 4
+FRAMING_LIMITS = ("metadata_bytes", "depth", "nodes", "records", "string_chars")
 
 
 def sha(data: bytes) -> str:
@@ -125,16 +129,33 @@ class Checkpoint:
             ),
             "checkpoint.fields",
         )
-        structure(manifest, "manifest", budget)
+        # Replay the framing pass only if a recorded ceiling is stricter.
+        # Schema and semantic validation use the already decoded manifest once.
+        structural_budget = budget
+        extra_framing_work = 0
+        if doc["version"] == 2:
+            stricter = {
+                key: getattr(limits, key)
+                for key in (*FRAMING_LIMITS, "references")
+                if getattr(limits, key) < getattr(budget.limits, key)
+            }
+            if stricter:
+                structural_budget = Budget(replace(budget.limits, **stricter), budget)
+                if any(key in stricter for key in FRAMING_LIMITS):
+                    check_framing(data, structural_budget)
+                    extra_framing_work = (
+                        structural_budget.limits.work - structural_budget.remaining
+                    )
+        structure(manifest, "manifest", structural_budget)
         validate_manifest(manifest, budget)
         state = cls(manifest, limits, active, sealed)
         profile = state.profile
         require(doc["version"] == profile.checkpoint, "unsupported.checkpoint")
-        if isinstance(profile, profiles.StreamProfile) and limits != budget.limits:
-            historical = Budget(limits, budget)
-            decode(data, historical)
-            structure(manifest, "manifest", historical)
-            validate_manifest(manifest, historical)
+        if isinstance(profile, profiles.StreamProfile):
+            # The fixed policy bounds reconstruction and framing bounds its input.
+            budget.tick(
+                1 + sum(len(manifest[key]) for key in ("plan", "attempts", "artifacts"))
+            )
         profile.validate(manifest, active, stage, limits)
         # Historical acquisition admission includes the full pending stream,
         # even for a dedup hit. Recovery bytes and work use the current budget.
@@ -160,7 +181,7 @@ class Checkpoint:
             require(count <= limits.records, "checkpoint.acquisition_records")
             retained[key] = size
             require(
-                len(retained) + 4 <= limits.directory_entries,
+                len(retained) + STAGE_ENTRIES <= limits.directory_entries,
                 "checkpoint.acquisition_entries",
             )
         require(not sealed or active is None, "checkpoint.active")
@@ -175,6 +196,12 @@ class Checkpoint:
             if isinstance(profile, profiles.StreamProfile):
                 require(manifest["reasons"] == ["interrupted"], "checkpoint.phase")
         budget.tick()
+        if isinstance(profile, profiles.StreamProfile):
+            require(
+                budget.limits.work - budget.remaining - extra_framing_work
+                <= limits.work,
+                "limit.work",
+            )
         return state
 
 
@@ -208,6 +235,7 @@ class Transaction:
 
     def commit(self, state: Checkpoint) -> None:
         require(not self.checkpoint_failed, "checkpoint.reopen_required")
+        self.budget.tick(0)
         data = state.encode()
         checked = Checkpoint.parse(data, self.stage, self.budget)
         temp = "checkpoint-" + storage.token()
@@ -248,8 +276,16 @@ class Transaction:
 
     def _deadline(self) -> None:
         self.budget.tick()
-        ns = self.state.manifest["context"]["limits"]["attempt_duration_ns"]
-        require(time.monotonic() - self.started <= ns / 1e9, "limit.time")
+        require(not self._attempt_expired(), "limit.time")
+
+    def _attempt_expired(self) -> bool:
+        ns: int = self.state.manifest["context"]["limits"]["attempt_duration_ns"]
+        return time.monotonic() >= self.started + ns / 1e9
+
+    def _stream_deadline(self) -> None:
+        self.budget.tick()
+        if self._attempt_expired():
+            raise supervision.WorkerFailure("time_limit")
 
     def accept(
         self, metadata: Document, chunks: Iterable[bytes], *, observed: list[Document]
@@ -291,7 +327,7 @@ class Transaction:
         )
         require(len(artifacts) + 1 <= budget.limits.records, "limit.records")
         require(
-            len(sizes.keys() | {descriptor["sha256"]}) + 4
+            len(sizes.keys() | {descriptor["sha256"]}) + STAGE_ENTRIES
             <= budget.limits.directory_entries,
             "limit.entries",
         )
@@ -343,6 +379,7 @@ class Transaction:
             progress = profile.observation(state.manifest["attempts"][-1], claim)
         except Rejected:
             raise supervision.WorkerFailure("malformed_input") from None
+        self._stream_deadline()
         self.commit_attempt(progress, active=state.active)
 
     def commit_attempt(self, row: Document, *, active: str | None) -> None:
@@ -399,6 +436,7 @@ class Transaction:
             require(n <= physical_left, "limit.physical")
 
         capacity(size or 0)
+        self._stream_deadline()
         temp = "object-" + storage.token()
         length = 0
         digest = hashlib.sha256()
@@ -406,12 +444,7 @@ class Transaction:
         with storage.new_file(self.tmp, temp) as fd:
             try:
                 for data in chunks:
-                    self.budget.tick()
-                    if (
-                        time.monotonic() - self.started
-                        > limits["attempt_duration_ns"] / 1e9
-                    ):
-                        raise supervision.WorkerFailure("time_limit")
+                    self._stream_deadline()
                     if type(data) is not bytes:
                         raise supervision.WorkerFailure("malformed_input")
                     length += len(data)
@@ -425,17 +458,22 @@ class Transaction:
                     self.pending_peak = max(self.pending_peak, length)
                 if size is not None and length != size:
                     raise supervision.WorkerFailure("malformed_input")
+                self._stream_deadline()
                 os.fsync(fd)
             except supervision.WorkerFailure:
                 os.unlink(temp, dir_fd=self.tmp)
                 os.fsync(self.tmp)
                 self.transfer_open = False
                 raise
+        self._deadline()
         key = digest.hexdigest()
-        require(
-            len(objects.keys() | {key}) + 4 <= self.budget.limits.directory_entries,
-            "limit.entries",
-        )
+        if len(objects.keys() | {key}) + STAGE_ENTRIES > state.limits.directory_entries:
+            # The digest is known only after streaming. Retire the rejected
+            # transfer before attempting to record the entry-limit failure.
+            os.unlink(temp, dir_fd=self.tmp)
+            os.fsync(self.tmp)
+            self.transfer_open = False
+            raise Rejected("limit.entries")
         self.install_object(temp, key, length)
         # An over-deadline sync may have installed an uncommitted object.
         # Stop dispatch so its storage remains charged until explicit recovery.
@@ -559,12 +597,6 @@ class Transaction:
         budget = self.budget
         artifact_limit = budget.limits.artifact_bytes
         physical_limit = budget.limits.physical_bytes
-        if isinstance(self.state.profile, profiles.StreamProfile):
-            artifact_limit = min(
-                artifact_limit,
-                self.state.manifest["context"]["limits"]["artifact_bytes"],
-            )
-            physical_limit = min(physical_limit, self.state.limits.physical_bytes)
         expected = {"raw", "tmp", "checkpoint.json"}
         require(self.names(self.root) == expected, "filesystem.unexpected")
         with storage.folder(self.root, "raw") as raw:
@@ -753,6 +785,8 @@ def transaction(
     entered_ns = time.monotonic_ns()
     budget = Budget(limits)
     require(HEX.fullmatch(stage) is not None, "path.syntax")
+    if create and isinstance(profile, profiles.StreamProfile):
+        require(limits.directory_entries >= STAGE_ENTRIES, "limit.entries")
     storage.check_case(case)
     budget.tick()
     name = ".stage-" + stage
