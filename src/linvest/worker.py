@@ -40,6 +40,37 @@ def restrict() -> None:
         resource.setrlimit(key, (value, value))
 
 
+def generated(attempt: str) -> int:
+    """An installed non-host source, reachable only via the internal fixture harness."""
+    metadata(
+        b"H",
+        {
+            "protocol": "linvest/2",
+            "profile": "fixture-stream",
+            "profile_version": "1.0",
+            "collector": "fixture.generated",
+            "version": "1.0.0",
+            "attempt": attempt,
+        },
+    )
+    chunk = bytes(range(256)) * 64
+    for scope, member in (("primary", 0), ("primary", 1), ("secondary", 1)):
+        metadata(
+            b"A",
+            {"scope": scope, "member": member, "method": "synthetic", "length": None},
+        )
+        for _ in range(64):
+            frame(b"D", chunk)
+        frame(b"E", b"")
+    metadata(b"S", {"scope": "primary", "coverage": "complete", "reason": None})
+    metadata(
+        b"S",
+        {"scope": "secondary", "coverage": "partial", "reason": "permission_denied"},
+    )
+    metadata(b"T", {"status": "success"})
+    return 0
+
+
 def main(args: list[str]) -> int:
     # The coordinator handles Ctrl-C and terminates the worker group itself.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -49,6 +80,8 @@ def main(args: list[str]) -> int:
     if len(args) != 2:
         return 2
     slot, attempt = args
+    if slot == "generated" and re.fullmatch("[a-f0-9]{32}", attempt):
+        return generated(attempt)
     collector = next(
         (c for c in BUNDLED if c.slot == slot and not c.prerequisite), None
     )

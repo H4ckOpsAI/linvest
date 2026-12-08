@@ -3,11 +3,14 @@
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
 
 from linvest import verify_bundle
+from linvest.contract import Rejected
+from linvest.filesystem import check_parent
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -44,3 +47,18 @@ def snapshot(case):
     result = case.verify()
     assert result.snapshot is not None, result
     return result.snapshot
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    parent = Path(os.environ.get("LINVEST_TEST_EXT_PARENT", tmp_path))
+    fd = os.open(parent, os.O_DIRECTORY)
+    try:
+        try:
+            check_parent(fd, persistent=True)
+        except Rejected:
+            pytest.skip("select persistent test storage with LINVEST_TEST_EXT_PARENT")
+    finally:
+        os.close(fd)
+    with tempfile.TemporaryDirectory(dir=parent) as path:
+        yield Path(path)

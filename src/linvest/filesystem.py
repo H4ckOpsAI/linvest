@@ -9,7 +9,7 @@ import os
 import platform
 import stat
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -112,7 +112,13 @@ class Entries:
 
 
 def read_regular(
-    parent: int, name: str, budget: Budget, *, length: int | None = None
+    parent: int,
+    name: str,
+    budget: Budget,
+    *,
+    length: int | None = None,
+    retain: bool = True,
+    consume: Callable[[bytes], None] | None = None,
 ) -> tuple[bytes, str]:
     """Pin type without activating a device. Reopen only that pinned inode."""
     pin = _open(parent, name, os.O_PATH)
@@ -139,7 +145,10 @@ def read_regular(
                 budget.tick()
                 chunk = os.read(fd, min(remaining, 65536))
                 require(bool(chunk), "integrity.length")
-                chunks.append(chunk)
+                if consume is not None:
+                    consume(chunk)
+                if retain:
+                    chunks.append(chunk)
                 digest.update(chunk)
                 remaining -= len(chunk)
             require(not os.read(fd, 1), "integrity.length")

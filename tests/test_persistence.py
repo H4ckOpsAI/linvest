@@ -7,7 +7,6 @@ import os
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -25,21 +24,6 @@ from linvest.replay import replay
 
 FIXTURES = Path(__file__).parent / "fixtures"
 STAGE = "a" * 32
-
-
-@pytest.fixture
-def workspace(tmp_path):
-    parent = Path(os.environ.get("LINVEST_TEST_EXT_PARENT", tmp_path))
-    fd = os.open(parent, os.O_DIRECTORY)
-    try:
-        try:
-            check_parent(fd, persistent=True)
-        except Rejected:
-            pytest.skip("select persistent test storage with LINVEST_TEST_EXT_PARENT")
-    finally:
-        os.close(fd)
-    with tempfile.TemporaryDirectory(dir=parent) as path:
-        yield Path(path)
 
 
 @contextmanager

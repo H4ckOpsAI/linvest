@@ -1,6 +1,6 @@
 # Linvest project status
 
-**Checkpoint 1 is complete. M08 is provisionally accepted and M08-R1 awaits maintainer disposition.** M07 and M07-R1 were independently reviewed, approved and merged at `d9920eb`. M08-R1 began on a clean `review/m08-worker-supervision` at `fa1fcca`, with 371 baseline cases on both interpreters. The acceptance gate is supervised synthetic capture with bounded transfer, defensible worker cleanup, verified original publication and reference replay. [M08 specification](docs/M08_Supervision.md)
+**Checkpoint 1 is complete. The maintainer approved M01–M08 and their correction cycles at `364887d` on main. M09-A is implemented in the working tree for review.** The authorized scope is generalized acquisition infrastructure exercised with generated non-host data. Its acceptance gate is bounded multi-artifact streaming, profile-bound recovery, defensible per-scope progress, reference CLI compatibility and offline qualification on both interpreters. [M09-A contract](docs/M09A_Acquisition_Infrastructure.md)
 
 ## Recovery baseline and completed milestones
 
@@ -28,9 +28,9 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M08 collector supervision | 07 | Provisionally accepted. Focused M08-R1 corrections implemented. Maintainer disposition pending. | Review |
-| Before M09 · bounded competitive gap assessment | M08 approval | Compare a small set of equivalent investigation workflows on documented scenarios. Record coverage, detection quality, false alerts, evidence links, analyst effort, resources and setup complexity. Use observed gaps to prioritize collectors and detections. M17 retains formal benchmarking. | Bounded planning task |
-| 2 · M09 Linux collection | 08, bounded gap assessment | Scoped process, socket, account, selected persistence and authentication sources. Exercise ordinary-user and restricted visibility cases. Track source version, acquisition window and missing prerequisites. | 5–8 |
+| 2 · M09-A infrastructure | Approved M08-R1 and initial documentation review | Implemented and exercised on local ext4. Maintainer review pending. | Review |
+| 2 · M09-B host and volatile evidence | M09-A approval | Host/acquisition context, process and socket observations, namespace and identity context. Exercise restricted visibility, changing sources and missing identity. | Separate authorization |
+| 2 · M09-C identity, configuration and persistence | M09-B | Local accounts, privilege configuration, cron, systemd services and timers, selected SSH authorization metadata and authentication evidence. | Separate authorization |
 | 2 · M10 parsing and normalization | 05-B, 09 | Parsers for M09 with golden Linux samples, typed entities, identity and coverage propagation. Validate malformed and ambiguous data, namespace restrictions, PID reuse and supported source variants. **Linux investigation engine gate** on named test images. | 4–6 |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
 | 3 · M13 investigation reports | 11 | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
@@ -220,6 +220,26 @@ Both final suites passed 385 cases, preserving all 371 baseline cases and adding
 
 Deadline boundary tests use an injected monotonic clock with real worker processes. Cleanup failure is injected. Qualification remains limited to the synthetic profile on the existing Kali/ext4 environment. Deadlines remain cooperative for synchronous I/O. Descendant group escapes, abrupt parent death, uninterruptible tasks and the distribution matrix remain outside qualification.
 
+## M09-A implementation and qualification
+
+The session began on clean `main` at `364887d`, equal to the local `origin/main`. The approved M08 baseline was 385 passing tests with zero skips on CPython 3.14.10 and the CPython 3.11.15 installed wheel. Earlier milestone entries above describe their historical review states. The maintainer's initial [competitive assessment](docs/COMPETITIVE_GAP_ASSESSMENT.md) sets seven differentiation targets. Published documentation informed the scope. M17 retains comparative measurement.
+
+The installed acquisition registry pairs the reference implementation with an internal streaming fixture. Only the latter uses checkpoint 2 and protocol 2. Both publish the approved evidence 1.0 schema. The generated path exercises a durable attempt start, three unknown-length acquisitions, coordinator-computed SHA-256, a shared object, independent scope closure and a dependent skip. A private staged object becomes admissible only through descriptor and progress checkpoint replacement. Recovery validates the installed policy and object closure before cleanup. [Protocol, accounting and threat model](docs/M09A_Acquisition_Infrastructure.md)
+
+| Acceptance gate | Observed evidence |
+|---|---|
+| Regression, source | CPython 3.14.10, 435 passed in 75.60 s, zero skips. All 385 approved cases and 50 M09-A cases ran. |
+| Regression, installed distribution | CPython 3.11.15 from /tmp using isolated imports and disabled pytest source pythonpath, 435 passed in 73.20 s, zero skips. |
+| Static gates | Ruff lint, format check and security rules on src/linvest passed. Strict mypy passed for 18 modules. |
+| Frozen conformance data | All eight fixture checksums passed. Independent `jq -cS .payload analysis.json` matched the frozen payload exactly. Its SHA-256 was `feecb37c4bad4c41bdd8c07ad623620c761decc6b968b6f4024c2b186539970a`. |
+| Dependencies and wheel | `uv lock --offline --check`, `uv sync --locked --offline --check`, and offline dependency checks for both environments passed using the established populated cache. Offline wheel build and fresh offline reinstall succeeded. Isolated import resolved to the persistent py311 environment's site-packages. All 25 package members matched the wheel, installation and source bytes. Wheel SHA-256 was `a84e05b857ca1dd68e8b03583f2c17becebf54e2e7a9ccc3e2d7384bcec95f84`. |
+| Public entry points | Installed CLI synthetic collect and verify returned 0, replay produced analysis_valid and analyze validated it. Controlled interruption returned 130, explicit incomplete recovery returned 1, and plain collect returned 6. |
+| Streaming demonstration | Three 1 MiB descriptors, 3,145,728 logical bytes, one 1,048,576-byte physical object. CLI verify reported valid_complete. Recover on the published transaction reported existing_synced. A separate interrupted generated attempt recovered with unknown primary coverage and partial secondary coverage. |
+| Measured allocations | On CPython 3.14.10, tracemalloc peaks for writer admission were 38,861 and 42,234 bytes for 128 KiB and 4 MiB inputs. The corresponding supervised coordinator peaks including IPC and checkpointing were 63,002 and 62,317 bytes. These measurements cover Python allocations in the named intervals. Publication verification separately constructs a bounded in-memory snapshot. |
+| Failure and interruption | Actual subprocess peers exercised oversized frames, truncation, malformed metadata, illegal order, early EOF, deadline, trailing data and nonzero exit. A real coordinator child exited mid-write after a prior commit. Explicit recovery retained the committed bytes and excluded the abandoned prefix. Injected storage, checkpoint and publication failures exercised recovery, closed-scope preservation and original immutability. Injected work exhaustion, run expiry and expiry during object installation exercised independent ceilings. |
+
+Qualification ran as UID 1000 on x86-64 Linux 7.2.15+kali-amd64 with Ruff 0.17.6, mypy 1.20.2 and uv 0.11.7. Writer qualification used private case directories under `/var/tmp/linvest-m07-4qIDSj6J` on local ext4. No real host collection or comparative benchmark ran. Execution remains trusted same-UID with process-group containment. Synchronous I/O latency, real power loss, real quota exhaustion, additional distributions, whole-process RSS and external audit remain open qualification limits. The new internal profile intentionally discards uncommitted prefixes. A future live profile must justify its own source contracts, visibility, intervals, methods and ceilings.
+
 ## Next actionable task
 
-Review the M08-R1 working-tree diff and decide final M08 approval. After approval, conduct the bounded competitive gap assessment before selecting M09 collectors. Formal comparative benchmarking remains under M17.
+Maintainer review of the M09-A working-tree changes precedes M09-B. The next collection objective is host/acquisition context, processes, sockets and relevant namespace identity, including denied and incomplete observations. The roadmap above records M09-C and later work.

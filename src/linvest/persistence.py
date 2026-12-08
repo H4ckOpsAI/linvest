@@ -8,11 +8,11 @@ import hashlib
 import os
 import re
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, fields
 
-from . import registry, storage, supervision, synthetic
+from . import profiles, registry, storage, supervision, synthetic
 from .contract import (
     DEFAULT_LIMITS,
     Budget,
@@ -70,6 +70,11 @@ class Checkpoint:
     active: str | None = None
     sealed: bool = False
 
+    @property
+    def profile(self) -> profiles.Profile:
+        ctx = self.manifest["context"]
+        return profiles.resolve(ctx["profile_id"], ctx["profile_version"])
+
     def encode(self) -> bytes:
         body = {
             "manifest": self.manifest,
@@ -78,7 +83,11 @@ class Checkpoint:
             "sealed": self.sealed,
         }
         return deterministic_bytes(
-            {"version": 1, "body": body, "sha256": sha(deterministic_bytes(body))}
+            {
+                "version": self.profile.checkpoint,
+                "body": body,
+                "sha256": sha(deterministic_bytes(body)),
+            }
         )
 
     @classmethod
@@ -86,7 +95,7 @@ class Checkpoint:
         budget = budget.phase()
         doc = decode(data, budget)
         require(
-            type(doc.get("version")) is int and doc["version"] == 1,
+            type(doc.get("version")) is int and doc["version"] in (1, 2),
             "unsupported.checkpoint",
         )
         require(doc.keys() == {"version", "body", "sha256"}, "checkpoint.fields")
@@ -118,7 +127,15 @@ class Checkpoint:
         )
         structure(manifest, "manifest", budget)
         validate_manifest(manifest, budget)
-        synthetic.validate_profile(manifest, active, stage, limits)
+        state = cls(manifest, limits, active, sealed)
+        profile = state.profile
+        require(doc["version"] == profile.checkpoint, "unsupported.checkpoint")
+        if isinstance(profile, profiles.StreamProfile) and limits != budget.limits:
+            historical = Budget(limits, budget)
+            decode(data, historical)
+            structure(manifest, "manifest", historical)
+            validate_manifest(manifest, historical)
+        profile.validate(manifest, active, stage, limits)
         # Historical acquisition admission includes the full pending stream,
         # even for a dedup hit. Recovery bytes and work use the current budget.
         retained: dict[str, int] = {}
@@ -155,8 +172,10 @@ class Checkpoint:
                 if r["status"] == "failed" and r["ended_utc"] is None
             ]
             require(failed == ([active] if active else []), "checkpoint.active")
+            if isinstance(profile, profiles.StreamProfile):
+                require(manifest["reasons"] == ["interrupted"], "checkpoint.phase")
         budget.tick()
-        return cls(manifest, limits, active, sealed)
+        return state
 
 
 class Transaction:
@@ -205,11 +224,23 @@ class Transaction:
     def start(self, slot: str, retry_of: str | None = None) -> str:
         state = self.state
         require(not state.sealed and state.active is None, "checkpoint.phase")
-        require(slot in synthetic.SLOTS, "synthetic.slot")
         aid = storage.token()
-        attempt = synthetic.provisional(
-            synthetic.terminal(slot, aid, retry_of), observed=False
-        )
+        profile = state.profile
+        if not isinstance(profile, profiles.StreamProfile):
+            require(slot in synthetic.SLOTS, "synthetic.slot")
+            attempt = synthetic.provisional(
+                synthetic.terminal(slot, aid, retry_of), observed=False
+            )
+        else:
+            index = len(state.manifest["attempts"])
+            plan = state.manifest["plan"]
+            require(
+                index < len(plan)
+                and plan[index]["slot_id"] == slot
+                and retry_of is None,
+                "profile.order",
+            )
+            attempt = profile.begin(plan[index], aid)
         manifest = dict(state.manifest, attempts=[*state.manifest["attempts"], attempt])
         self.commit(Checkpoint(manifest, state.limits, aid))
         self.started = time.monotonic()
@@ -233,17 +264,8 @@ class Transaction:
         ):
             raise Rejected("checkpoint.phase")
         row = state.manifest["attempts"][-1]
-        require(row["slot_id"] != "auth", "synthetic.artifact")
-        descriptor = synthetic.descriptor(
-            row["slot_id"], state.active, row["retry_of"] is not None
-        )
-        require(metadata == descriptor, "synthetic.metadata")
-        source_result = synthetic.terminal(
-            row["slot_id"], state.active, row["retry_of"]
-        )
-        require(
-            observed == source_result["scopes"][0]["observed"], "synthetic.observed"
-        )
+        require(state.profile is profiles.REFERENCE, "checkpoint.phase")
+        descriptor, progress = profiles.REFERENCE.artifact(row, metadata, observed)
         manifest = state.manifest
         artifacts = manifest["artifacts"]
         require(
@@ -298,23 +320,140 @@ class Transaction:
             key = digest.hexdigest()
             require(key == descriptor["sha256"], "integrity.digest")
             os.fsync(fd)
-        try:
-            storage.rename_new(self.tmp, temp, self.blobs, key)
-        except FileExistsError:
-            storage.private_size(self.blobs, key)
-            _, actual = read_regular(self.blobs, key, budget, length=size)
-            require(actual == key, "integrity.digest")
-            os.unlink(temp, dir_fd=self.tmp)
-        os.fsync(self.blobs)
-        os.fsync(self.tmp)
+        self.install_object(temp, key, size)
         self._deadline()
-        progress = synthetic.provisional(source_result, observed=True)
         updated = dict(
             manifest,
             attempts=[*manifest["attempts"][:-1], progress],
             artifacts=[*artifacts, descriptor],
         )
         self.commit(Checkpoint(updated, state.limits, state.active))
+        self.transfer_open = False
+
+    def observe_scope(self, claim: Document) -> None:
+        state = self.state
+        profile = state.profile
+        if (
+            not isinstance(profile, profiles.StreamProfile)
+            or state.active is None
+            or self.transfer_open
+        ):
+            raise Rejected("checkpoint.phase")
+        try:
+            progress = profile.observation(state.manifest["attempts"][-1], claim)
+        except Rejected:
+            raise supervision.WorkerFailure("malformed_input") from None
+        self.commit_attempt(progress, active=state.active)
+
+    def commit_attempt(self, row: Document, *, active: str | None) -> None:
+        state = self.state
+        require(
+            not state.sealed
+            and not self.transfer_open
+            and state.active is not None
+            and state.active == row["attempt_id"],
+            "checkpoint.phase",
+        )
+        manifest = dict(
+            state.manifest, attempts=[*state.manifest["attempts"][:-1], row]
+        )
+        self.commit(Checkpoint(manifest, state.limits, active))
+
+    def admit_stream(self, metadata: Document, chunks: Iterator[bytes]) -> None:
+        """Consume exactly one A..E sequence, advancing progress only after object sync."""
+        state = self.state
+        profile = state.profile
+        if (
+            not isinstance(profile, profiles.StreamProfile)
+            or state.active is None
+            or self.transfer_open
+            or self.checkpoint_failed
+            or state.sealed
+        ):
+            raise Rejected("checkpoint.phase")
+        row = state.manifest["attempts"][-1]
+        try:
+            provenance, progress, size = profile.admission(row, metadata)
+        except Rejected:
+            raise supervision.WorkerFailure("malformed_input") from None
+        limits = state.manifest["context"]["limits"]
+        artifacts = state.manifest["artifacts"]
+        same = [a for a in artifacts if a["attempt_id"] == state.active]
+        objects = {a["sha256"]: a["length"] for a in artifacts}
+        require(
+            len(same) + 2 + len(row["scopes"]) <= limits["attempt_records"],
+            "limit.records",
+        )
+        require(
+            len(same) < limits["attempt_artifacts"]
+            and len(artifacts) < self.budget.limits.records,
+            "limit.records",
+        )
+        attempt_left = limits["attempt_bytes"] - sum(a["length"] for a in same)
+        run_left = limits["run_bytes"] - sum(a["length"] for a in artifacts)
+        physical_left = self.budget.limits.physical_bytes - sum(objects.values())
+
+        def capacity(n: int) -> None:
+            require(n <= limits["artifact_bytes"], "limit.artifact")
+            require(n <= min(attempt_left, run_left), "limit.logical")
+            require(n <= physical_left, "limit.physical")
+
+        capacity(size or 0)
+        temp = "object-" + storage.token()
+        length = 0
+        digest = hashlib.sha256()
+        self.transfer_open = True
+        with storage.new_file(self.tmp, temp) as fd:
+            try:
+                for data in chunks:
+                    self.budget.tick()
+                    if (
+                        time.monotonic() - self.started
+                        > limits["attempt_duration_ns"] / 1e9
+                    ):
+                        raise supervision.WorkerFailure("time_limit")
+                    if type(data) is not bytes:
+                        raise supervision.WorkerFailure("malformed_input")
+                    length += len(data)
+                    if not 0 < len(data) <= limits["queue_bytes"] or (
+                        size is not None and length > size
+                    ):
+                        raise supervision.WorkerFailure("malformed_input")
+                    capacity(length)
+                    storage.write_all(fd, data, self.budget)
+                    digest.update(data)
+                    self.pending_peak = max(self.pending_peak, length)
+                if size is not None and length != size:
+                    raise supervision.WorkerFailure("malformed_input")
+                os.fsync(fd)
+            except supervision.WorkerFailure:
+                os.unlink(temp, dir_fd=self.tmp)
+                os.fsync(self.tmp)
+                self.transfer_open = False
+                raise
+        key = digest.hexdigest()
+        require(
+            len(objects.keys() | {key}) + 4 <= self.budget.limits.directory_entries,
+            "limit.entries",
+        )
+        self.install_object(temp, key, length)
+        # An over-deadline sync may have installed an uncommitted object.
+        # Stop dispatch so its storage remains charged until explicit recovery.
+        self._deadline()
+        descriptor = dict(
+            provenance,
+            attempt_id=state.active,
+            artifact_id=storage.token(),
+            length=length,
+            sha256=key,
+            path="raw/sha256/" + key,
+        )
+        manifest = dict(
+            state.manifest,
+            attempts=[*state.manifest["attempts"][:-1], progress],
+            artifacts=[*artifacts, descriptor],
+        )
+        self.commit(Checkpoint(manifest, state.limits, state.active))
         self.transfer_open = False
 
     def finish(self, row: Document, *, supervised: bool = False) -> None:
@@ -363,36 +502,49 @@ class Transaction:
             manifest.update(
                 state="complete",
                 reasons=[],
-                context=dict(
-                    manifest["context"],
-                    ended_utc=manifest["context"]["started_utc"],
-                    duration_ns=0,
-                ),
+                context=state.profile.completed_context(manifest["context"]),
             )
         else:
             manifest["reasons"] = [reason]
             if state.active is not None:
                 row = manifest["attempts"][-1]
-                scope = dict(row["scopes"][0], reasons=[reason])
+                scopes = [dict(s, reasons=[reason]) for s in row["scopes"]]
                 terminal = dict(
                     row,
                     reasons=[reason],
-                    scopes=[scope],
+                    scopes=scopes,
                     status="timed_out" if reason == "time_limit" else "failed",
                 )
+                profile = state.profile
+                if isinstance(profile, profiles.StreamProfile):
+                    terminal = profile.failure(row, reason, interrupted=True)
                 manifest["attempts"] = [*manifest["attempts"][:-1], terminal]
         self.commit(Checkpoint(manifest, state.limits, sealed=True))
 
-    def closure(self) -> dict[str, bytes]:
+    def install_object(self, temp: str, key: str, size: int) -> None:
+        try:
+            storage.rename_new(self.tmp, temp, self.blobs, key)
+        except FileExistsError:
+            self.check_object(key, size)
+            os.unlink(temp, dir_fd=self.tmp)
+        os.fsync(self.blobs)
+        os.fsync(self.tmp)
+
+    def check_object(
+        self, key: str, size: int, consume: Callable[[bytes], None] | None = None
+    ) -> None:
+        storage.private_size(self.blobs, key)
+        _, actual = read_regular(
+            self.blobs, key, self.budget, length=size, retain=False, consume=consume
+        )
+        require(actual == key, "integrity.digest")
+
+    def closure(self) -> dict[str, int]:
         sizes = {a["sha256"]: a["length"] for a in self.state.manifest["artifacts"]}
-        result = {}
         for key, size in sizes.items():
             self.budget.tick()
-            storage.private_size(self.blobs, key)
-            data, actual = read_regular(self.blobs, key, self.budget, length=size)
-            require(actual == key, "integrity.digest")
-            result[key] = data
-        return result
+            self.check_object(key, size)
+        return sizes
 
     def names(self, parent: int) -> set[str]:
         result = set()
@@ -405,6 +557,14 @@ class Transaction:
     def inspect_stage(self) -> None:
         """Bound crash residue before making any recovery changes."""
         budget = self.budget
+        artifact_limit = budget.limits.artifact_bytes
+        physical_limit = budget.limits.physical_bytes
+        if isinstance(self.state.profile, profiles.StreamProfile):
+            artifact_limit = min(
+                artifact_limit,
+                self.state.manifest["context"]["limits"]["artifact_bytes"],
+            )
+            physical_limit = min(physical_limit, self.state.limits.physical_bytes)
         expected = {"raw", "tmp", "checkpoint.json"}
         require(self.names(self.root) == expected, "filesystem.unexpected")
         with storage.folder(self.root, "raw") as raw:
@@ -413,9 +573,9 @@ class Transaction:
         for key in self.names(self.blobs):
             require(DIGEST.fullmatch(key) is not None, "filesystem.unexpected")
             size = storage.private_size(self.blobs, key)
-            require(size <= budget.limits.artifact_bytes, "limit.artifact")
+            require(size <= artifact_limit, "limit.artifact")
             retained += size
-            require(retained <= budget.limits.physical_bytes, "limit.physical")
+            require(retained <= physical_limit, "limit.physical")
         pending_metadata = 0
         pending_evidence = 0
         self.staged_temporary = self.names(self.tmp)
@@ -433,15 +593,15 @@ class Transaction:
                     pending_metadata <= budget.limits.metadata_bytes, "limit.metadata"
                 )
             else:
-                require(size <= budget.limits.artifact_bytes, "limit.artifact")
+                require(size <= artifact_limit, "limit.artifact")
                 pending_evidence += size
                 require(
-                    retained + pending_evidence <= budget.limits.physical_bytes,
+                    retained + pending_evidence <= physical_limit,
                     "limit.physical",
                 )
         budget.tick(0)
 
-    def discard_candidate(self, name: str, objects: dict[str, bytes]) -> None:
+    def discard_candidate(self, name: str, objects: dict[str, int]) -> None:
         """Only the known candidate grammar and bounded files can be removed."""
         with storage.folder(self.tmp, name) as candidate:
             names = self.names(candidate)
@@ -462,8 +622,7 @@ class Transaction:
                             require(keys <= objects.keys(), "filesystem.unexpected")
                             for key in keys:
                                 require(
-                                    storage.private_size(blobs, key)
-                                    <= len(objects[key]),
+                                    storage.private_size(blobs, key) <= objects[key],
                                     "limit.artifact",
                                 )
                             for key in keys:
@@ -481,7 +640,7 @@ class Transaction:
         os.fsync(self.tmp)
 
     def publish(
-        self, *, recovery: bool = False, objects: dict[str, bytes] | None = None
+        self, *, recovery: bool = False, objects: dict[str, int] | None = None
     ) -> Publication:
         state, budget = self.state, self.budget
         require(state.sealed, "checkpoint.phase")
@@ -521,8 +680,14 @@ class Transaction:
                 with storage.folder(candidate, "raw") as raw:
                     storage.mkdir(raw, "sha256")
                     with storage.folder(raw, "sha256") as blobs:
-                        for key, data in objects.items():
-                            storage.store_file(blobs, key, data, budget)
+                        for key, size in objects.items():
+                            with storage.new_file(blobs, key) as fd:
+                                self.check_object(
+                                    key,
+                                    size,
+                                    lambda data: storage.write_all(fd, data, budget),
+                                )
+                                os.fsync(fd)
                         os.fsync(blobs)
                     os.fsync(raw)
                 storage.store_file(candidate, "manifest.json", manifest, budget)
@@ -558,7 +723,7 @@ class Transaction:
             "existing_synced" if recovery else "published_synced",
             digest,
             state.manifest["state"],
-            sum(map(len, objects.values())),
+            sum(objects.values()),
             sum(a["length"] for a in state.manifest["artifacts"]),
             len(objects),
             sum(1 + len(slot["requested"]) for slot in state.manifest["plan"])
@@ -574,8 +739,17 @@ class Transaction:
 
 @contextmanager
 def transaction(
-    case: int, stage: str, *, create: bool, limits: Limits = DEFAULT_LIMITS
+    case: int,
+    stage: str,
+    *,
+    create: bool,
+    limits: Limits = DEFAULT_LIMITS,
+    profile: profiles.Profile = profiles.REFERENCE,
 ) -> Iterator[Transaction]:
+    require(
+        profiles.resolve(profile.identifier, profile.version) is profile,
+        "unsupported.profile",
+    )
     entered_ns = time.monotonic_ns()
     budget = Budget(limits)
     require(HEX.fullmatch(stage) is not None, "path.syntax")
@@ -599,12 +773,13 @@ def transaction(
         bundles = stack.enter_context(storage.folder(case, "bundles"))
         tx = Transaction(stage, root, tmp, blobs, bundles, budget, entered_ns)
         if create:
+            investigation = "case-" + storage.token()
             tx.commit(
                 Checkpoint(
-                    synthetic.plan(
+                    profile.plan(
                         stage,
-                        "case-" + storage.token(),
-                        "cap-" + storage.token(),
+                        investigation,
+                        profile.capture_identity(stage, investigation),
                         limits,
                     ),
                     limits,
@@ -764,3 +939,73 @@ def _stop_reason(error: OSError | Rejected) -> str:
         "limit.records": "record_limit",
         "limit.time": "time_limit",
     }.get(error.diagnostic.code, "resource_limit")
+
+
+def capture_stream(
+    case: int,
+    stage: str,
+    limits: Limits = DEFAULT_LIMITS,
+    *,
+    profile: profiles.StreamProfile,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> Publication:
+    """Internal coordinator entry point. Callers select only installed streaming policies."""
+    require(
+        profiles.resolve(profile.identifier, profile.version) is profile,
+        "unsupported.profile",
+    )
+    with transaction(case, stage, create=True, limits=limits, profile=profile) as tx:
+        statuses: dict[str, str] = {}
+        try:
+            for collector in registry.schedule(profile.collectors):
+                if cancelled():
+                    raise KeyboardInterrupt
+                aid = tx.start(collector.slot)
+                ceiling = tx.state.manifest["context"]["limits"]
+                deadline = tx.started + ceiling["attempt_duration_ns"] / 1e9
+                run_budget = tx.budget
+                tx.budget = run_budget.phase()
+                tx.budget.remaining = ceiling["attempt_work"]
+                try:
+                    denied = collector.withheld(statuses)
+                    if denied:
+                        row = profile.withheld(
+                            tx.state.manifest["attempts"][-1], denied
+                        )
+                    else:
+                        try:
+                            terminal = supervision.supervise_stream(
+                                supervision.Assignment(collector, aid),
+                                tx.budget,
+                                deadline,
+                                tx.admit_stream,
+                                tx.observe_scope,
+                                cancelled,
+                                frame_bytes=ceiling["queue_bytes"],
+                                profile_id=profile.identifier,
+                                profile_version=profile.version,
+                            )
+                            current = tx.state.manifest["attempts"][-1]
+                            try:
+                                row = profile.terminal(current, terminal)
+                            except Rejected:
+                                raise supervision.WorkerFailure(
+                                    "malformed_input"
+                                ) from None
+                        except supervision.WorkerFailure as exc:
+                            row = profile.failure(
+                                tx.state.manifest["attempts"][-1], str(exc)
+                            )
+                finally:
+                    tx.budget = run_budget
+                statuses[collector.identifier] = row["status"]
+                tx.commit_attempt(row, active=None)
+        except (Rejected, OSError) as exc:
+            if not tx.checkpoint_failed:
+                try:
+                    tx.seal(_stop_reason(exc))
+                except (Rejected, OSError):
+                    pass
+            raise
+        tx.seal()
+        return tx.publish()

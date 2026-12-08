@@ -97,3 +97,11 @@ measurements of detection quality, false alerts, evidence traceability, analyst
 effort, resource consumption and setup complexity. A bounded gap assessment
 before M09 informs collection and detection priorities. M17 owns formal
 competitive benchmarking.
+
+## M09 acquisition sequence and compatibility decision
+
+The maintainer approved M08 including M08-R1 at `364887d`. The documentation-based assessment establishes seven product targets: coverage-aware rule eligibility, identity-safe cross-domain joins, explicit contradictions, exact-byte traceability, evidence-driven human guidance, reproducible offline analysis and optional constrained, grounded AI. M17 owns measurement. [Assessment and limitations](COMPETITIVE_GAP_ASSESSMENT.md)
+
+Under D01, D02, D04, D06–D08 the maintainer authorized M09-A to add installed acquisition policies, bounded streaming, incremental object admission and profile-aware recovery. This addresses sources whose eventual length and digest are unknown at dispatch. The proposed implementation pairs a separate private checkpoint version and worker protocol with the internal generated profile. The reference profile retains its v1 checkpoint, worker protocol and exact replay interpretation. Both publish evidence schema 1.0. An older coordinator rejects the new checkpoint version. Maintainer review of the implementation is pending. [M09-A contract](M09A_Acquisition_Infrastructure.md)
+
+M09-B follows infrastructure review and covers host context, process and network socket observations with namespace and identity context. M09-C adds accounts, privilege configuration, persistence and authentication. Each requires separate implementation authorization. Later flagship work includes file and package integrity, kernel and environment evidence, mature-tool observations and external evidence interoperability.

@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from .contract import Budget, Document, Rejected, decode, deterministic_bytes
+from .contract import Budget, Document, Rejected, decode, deterministic_bytes, require
 from .registry import Collector
 from .worker import FRAME, HEADER, REFERENCE_ARTIFACT_BYTES
 
@@ -27,15 +27,19 @@ def _os_failure(error: OSError) -> WorkerFailure:
 
 
 @dataclass(frozen=True)
-class Invocation:
+class Assignment:
     collector: Collector
     attempt: str
+
+
+@dataclass(frozen=True)
+class Invocation(Assignment):
     scope: str
     observed: list[Document]
     length: int
 
 
-def _launch(inv: Invocation) -> subprocess.Popen[bytes]:
+def _launch(inv: Assignment) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
         [
             sys.executable,
@@ -90,7 +94,7 @@ def _stop(child: subprocess.Popen[bytes]) -> None:
 
 
 @contextmanager
-def _session(inv: Invocation) -> Iterator[subprocess.Popen[bytes]]:
+def _session(inv: Assignment) -> Iterator[subprocess.Popen[bytes]]:
     if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
         raise Rejected("supervisor.child_ownership")
     # The CLI owns SIGINT and waitpid. Defer Ctrl-C over creation and cleanup,
@@ -146,27 +150,38 @@ class _Reader:
         return bytes(value)
 
     def receive(self, kind: bytes, maximum: int) -> bytes:
+        _, payload = self.message({kind: maximum}, allow_failure=kind != b"H")
+        return payload
+
+    def message(
+        self, allowed: dict[bytes, int], *, allow_failure: bool = True
+    ) -> tuple[bytes, bytes]:
         head = self.read(HEADER.size)
         if len(head) != HEADER.size:
             raise WorkerFailure("worker_failed" if not head else "malformed_input")
         tag, size = HEADER.unpack(head)
-        if kind != b"H" and tag == b"F" and size == 0:
+        if allow_failure and tag == b"F" and size == 0:
             raise WorkerFailure("resource_limit")
-        if tag != kind or size > maximum:
+        if tag not in allowed or size > allowed[tag]:
             raise WorkerFailure("malformed_input")
         payload = self.read(size)
         if len(payload) != size:
             raise WorkerFailure("malformed_input")
-        return payload
+        return tag, payload
 
-    def expect(self, kind: bytes, expected: Document) -> None:
-        raw = self.receive(kind, min(FRAME, self.budget.limits.metadata_bytes))
+    def document(self, raw: bytes) -> Document:
         try:
             doc = decode(raw, self.budget.phase())
         except Rejected as exc:
             if exc.diagnostic.code in ("limit.work", "limit.time"):
                 raise
             raise WorkerFailure("malformed_input") from None
+        return doc
+
+    def expect(self, kind: bytes, expected: Document) -> None:
+        doc = self.document(
+            self.receive(kind, min(FRAME, self.budget.limits.metadata_bytes))
+        )
         if deterministic_bytes(doc) != deterministic_bytes(expected):
             raise WorkerFailure("malformed_input")
 
@@ -177,6 +192,101 @@ def supervise(
     deadline: float,
     admit: Callable[[bytes], None],
     cancelled: Callable[[], bool] = lambda: False,
+) -> None:
+    if type(inv.length) is not int or not 0 <= inv.length <= min(
+        REFERENCE_ARTIFACT_BYTES, budget.limits.artifact_bytes
+    ):
+        raise Rejected("limit.artifact")
+
+    def exchange(reader: _Reader) -> None:
+        reader.expect(
+            b"H",
+            {
+                "protocol": "linvest/1",
+                "attempt": inv.attempt,
+                "collector": inv.collector.identifier,
+                "version": inv.collector.version,
+            },
+        )
+        reader.expect(
+            b"A",
+            {"scope": inv.scope, "length": inv.length, "observed": inv.observed},
+        )
+        data = bytearray()
+        while len(data) < inv.length:
+            part = reader.receive(b"D", inv.length - len(data))
+            if not part:
+                raise WorkerFailure("malformed_input")
+            data.extend(part)
+        reader.receive(b"E", 0)
+        reader.check()
+        admit(bytes(data))
+        reader.expect(b"T", {"status": "success"})
+
+    _run(inv, budget, deadline, exchange, cancelled)
+
+
+def supervise_stream(
+    inv: Assignment,
+    budget: Budget,
+    deadline: float,
+    admit: Callable[[Document, Iterator[bytes]], None],
+    observation: Callable[[Document], None],
+    cancelled: Callable[[], bool],
+    *,
+    frame_bytes: int,
+    profile_id: str,
+    profile_version: str,
+) -> Document:
+    require(type(frame_bytes) is int and 0 < frame_bytes <= 16384, "limit.frame")
+    terminal: Document = {}
+
+    def exchange(reader: _Reader) -> None:
+        reader.expect(
+            b"H",
+            {
+                "protocol": "linvest/2",
+                "profile": profile_id,
+                "profile_version": profile_version,
+                "collector": inv.collector.identifier,
+                "version": inv.collector.version,
+                "attempt": inv.attempt,
+            },
+        )
+        maximum = min(FRAME, budget.limits.metadata_bytes)
+
+        def chunks() -> Iterator[bytes]:
+            while True:
+                tag, data = reader.message({b"D": frame_bytes, b"E": 0})
+                if tag == b"E":
+                    reader.check()
+                    return
+                if not data:
+                    raise WorkerFailure("malformed_input")
+                yield data
+
+        while True:
+            tag, raw = reader.message({b"A": maximum, b"S": maximum, b"T": maximum})
+            doc = reader.document(raw)
+            reader.check()
+            if tag == b"T":
+                terminal.update(doc)
+                return
+            if tag == b"S":
+                observation(doc)
+            else:
+                admit(doc, chunks())
+
+    _run(inv, budget, deadline, exchange, cancelled)
+    return terminal
+
+
+def _run(
+    inv: Assignment,
+    budget: Budget,
+    deadline: float,
+    exchange: Callable[[_Reader], None],
+    cancelled: Callable[[], bool],
 ) -> None:
     def check_run() -> None:
         if cancelled():
@@ -191,10 +301,6 @@ def supervise(
         return min(left, max(0.0, budget.deadline - time.monotonic()), 0.05)
 
     check()
-    if type(inv.length) is not int or not 0 <= inv.length <= min(
-        REFERENCE_ARTIFACT_BYTES, budget.limits.artifact_bytes
-    ):
-        raise Rejected("limit.artifact")
     with _session(inv) as child:
         if child.stdout is None:
             raise RuntimeError("worker pipe missing")
@@ -210,29 +316,7 @@ def supervise(
             except OSError as exc:
                 raise _os_failure(exc) from None
             reader = _Reader(fd, selector, budget, check)
-            reader.expect(
-                b"H",
-                {
-                    "protocol": "linvest/1",
-                    "attempt": inv.attempt,
-                    "collector": inv.collector.identifier,
-                    "version": inv.collector.version,
-                },
-            )
-            reader.expect(
-                b"A",
-                {"scope": inv.scope, "length": inv.length, "observed": inv.observed},
-            )
-            data = bytearray()
-            while len(data) < inv.length:
-                part = reader.receive(b"D", inv.length - len(data))
-                if not part:
-                    raise WorkerFailure("malformed_input")
-                data.extend(part)
-            reader.receive(b"E", 0)
-            check()
-            admit(bytes(data))
-            reader.expect(b"T", {"status": "success"})
+            exchange(reader)
             if reader.read(1):
                 raise WorkerFailure("malformed_input")
             while True:
