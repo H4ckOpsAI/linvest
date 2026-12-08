@@ -1,0 +1,111 @@
+"""Generate only the versioned, hand-authored reference interpretation."""
+
+import os
+from dataclasses import dataclass
+
+from . import storage, synthetic
+from .contract import (
+    DEFAULT_LIMITS,
+    Budget,
+    Limits,
+    Rejected,
+    decode,
+    deterministic_bytes,
+    require,
+)
+from .derived import validate_analysis
+from .persistence import verified
+
+
+@dataclass(frozen=True)
+class Replay:
+    analysis_id: str
+    manifest_sha256: str
+    disposition: str
+    capture_state: str
+
+
+def replay(case: int, bundle: str, limits: Limits = DEFAULT_LIMITS) -> Replay:
+    storage.check_case(case)
+    budget = Budget(limits)
+    with storage.folder(case, "bundles") as bundles:
+        snapshot = verified(bundles, bundle, limits)
+    doc = decode(snapshot.manifest_bytes, budget)
+    # Match every observation, context, selector and descriptor to the pinned
+    # reference, allowing only coordinator identities and effective ceilings.
+    slots = [row["slot_id"] for row in doc["attempts"]]
+    unattempted_auth = doc["state"] == "incomplete" and slots == list(
+        synthetic.SLOTS[:-1]
+    )
+    require(
+        unattempted_auth or slots == list(synthetic.SLOTS), "synthetic.replay_profile"
+    )
+    oracle = synthetic.reference("manifest.json")
+    attempts: dict[str, str | None] = {}
+    if doc["state"] == "incomplete":
+        oracle.update(state="incomplete", reasons=["interrupted"])
+        oracle["context"].update(ended_utc=None, duration_ns=None)
+        if unattempted_auth:
+            attempts["aa"] = None
+            oracle["attempts"].pop()
+    for actual, expected in zip(doc["attempts"], oracle["attempts"], strict=True):
+        attempts[expected["attempt_id"]] = actual["attempt_id"]
+        expected["attempt_id"] = actual["attempt_id"]
+    for row in oracle["artifacts"]:
+        row["attempt_id"] = attempts[row["attempt_id"]]
+    for key in ("investigation_id", "bundle_id", "capture_id"):
+        oracle[key] = doc[key]
+    oracle["context"]["limits"] = doc["context"]["limits"]
+    require(
+        deterministic_bytes(doc) == deterministic_bytes(oracle),
+        "synthetic.replay_profile",
+    )
+    analysis = synthetic.reference("analysis.json")
+    aid = "analysis-" + storage.token()
+    analysis.update(
+        analysis_id=aid,
+        bundle_id=bundle,
+        capture_id=snapshot.capture_id,
+        manifest_sha256=snapshot.manifest_sha256,
+    )
+    for entity in analysis["payload"]["entities"]:
+        entity["identity"]["capture_id"] = snapshot.capture_id
+    if unattempted_auth:
+        analysis["payload"]["evaluations"][1]["reasons"] = [
+            "insufficient_coverage",
+            "interrupted",
+        ]
+    for evaluation in analysis["payload"]["evaluations"]:
+        for item in evaluation["requirements"]:
+            ref = item["scope_ref"]
+            ref["attempt_id"] = attempts[ref["attempt_id"]]
+    data = deterministic_bytes(analysis)
+    result = validate_analysis(snapshot, data, limits=limits)
+    if result.disposition != "valid":
+        raise Rejected(result.diagnostics[0].code)
+    storage.mkdir(case, "analyses", shared=True)
+    with storage.folder(case, "analyses") as analyses:
+        temp = ".replay-" + storage.token()
+        storage.mkdir(analyses, temp)
+        try:
+            with storage.folder(analyses, temp) as candidate:
+                storage.store_file(candidate, "analysis.json", data, budget)
+                os.fsync(candidate)
+            storage.rename_new(analyses, temp, analyses, aid)
+        except (Rejected, OSError, KeyboardInterrupt):
+            # This invocation exclusively created one directory and at most one file.
+            try:
+                with storage.folder(analyses, temp) as candidate:
+                    try:
+                        os.unlink("analysis.json", dir_fd=candidate)
+                    except FileNotFoundError:
+                        pass
+                os.rmdir(temp, dir_fd=analyses)
+            except OSError:
+                pass
+            raise
+        try:
+            os.fsync(analyses)
+        except OSError:
+            raise Rejected("publication.visible_sync_unconfirmed") from None
+    return Replay(aid, snapshot.manifest_sha256, "analysis_valid", doc["state"])

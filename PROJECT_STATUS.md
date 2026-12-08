@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M06 implementation and local acceptance checks are complete, pending maintainer review.** The session began on clean `main` at approved baseline `f6c9be3`. Authorization covered the public CLI, bounded configuration, synthetic tests and packaging checks. The acceptance gate covers CLI behavior and exit codes, preservation of M05-B filesystem and evidence protections, and installed-wheel behavior on Python 3.11. [CLI and configuration](docs/M06_CLI.md) · [Decision register](docs/MASTER_BLUEPRINT.md) · [Verifier API and wire profile](docs/M05B_Verification.md)
+**M07 implements Checkpoint 1 and is pending maintainer review.** The session started on clean `main` at `78759a5`, matching the local `origin/main`. The maintainer approved M06 and its fast-forward merge at that revision. M07 authorization covers coordinator-owned synthetic acquisition, staging, recovery, publication, fixture replay and their local verification. The gate is a complete CLI lifecycle with independently checked original bytes and traceable derived output, plus bounded and fail-closed interrupted paths. [Persistence contract](docs/M07_Persistence.md) · [Decision register](docs/MASTER_BLUEPRINT.md)
 
 ## Recovery baseline and completed milestones
 
@@ -15,6 +15,8 @@ Local baseline on 2026-12-08: main and the locally recorded origin/main at a1f55
 | 05-A · Evidence contract | dd3d8c6 | Maintainer approved | Canonical register, continuity workflow, logical model, bundle protocol and synthetic conformance case. |
 | 05-B · Executable evidence contract | c90bf7a, merged at f6c9be3 | Maintainer approved | Versioned schemas, bounded descriptor-relative verification, immutable snapshot, derived validation and synthetic conformance suite. |
 | 05-B-R1 · Independent review corrections | f6c9be3 on main | Maintainer approved, including verifier profile amendment | V1.0 verification corrections and operator transfer workflow with regression coverage. |
+| 06 · CLI and configuration | 78759a5 on main | Maintainer approved and merged | Public offline verification and supplied-analysis validation, private path selection, immutable bounded configuration and reserved collect surface. |
+| 07 · Persistence and recovery | Working tree against 78759a5 | Implemented and locally tested, awaiting review | Coordinator-owned synthetic capture, explicit recovery, atomic publication and separate fixture replay. |
 
 ## Approved decisions
 
@@ -26,9 +28,9 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 1 · M07 orchestration and persistence | 05-B, 06 | Coordinator writer, checkpoint/recovery and separate derived store. A synthetic source traverses capture, verify and replay through the CLI. Fault-inject at publication boundaries and storage exhaustion. **Evidence engine gate.** | 4–7 |
 | 2 · M08 collector supervision | 07 | Bundled registry and bounded worker protocol. Test cycles, deterministic ordering, pruning of required dependencies, optional dependencies, crash, timeout and descendant cleanup. | 4–6 |
-| 2 · M09 Linux collection | 08 | Scoped process, socket, account, selected persistence and authentication sources. Exercise ordinary-user and restricted visibility cases. Track source version, acquisition window and missing prerequisites. | 5–8 |
+| Before M09 · bounded competitive gap assessment | M07, alongside M08 planning | Compare a small set of equivalent investigation workflows on documented scenarios. Record coverage, detection quality, false alerts, evidence links, analyst effort, resources and setup complexity. Use observed gaps to prioritize collectors and detections. M17 retains formal benchmarking. | Bounded planning task |
+| 2 · M09 Linux collection | 08, bounded gap assessment | Scoped process, socket, account, selected persistence and authentication sources. Exercise ordinary-user and restricted visibility cases. Track source version, acquisition window and missing prerequisites. | 5–8 |
 | 2 · M10 parsing and normalization | 05-B, 09 | Parsers for M09 with golden Linux samples, typed entities, identity and coverage propagation. Validate malformed and ambiguous data, namespace restrictions, PID reuse and supported source variants. **Linux investigation engine gate** on named test images. | 4–6 |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
 | 3 · M13 investigation reports | 11 | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
@@ -45,7 +47,7 @@ Later scope includes external plugin trust, stronger worker confinement, custody
 
 | Decision | Owner and deadline | Working direction and effect |
 |---|---|---|
-| Durable filesystem primitives and supported filesystems | Storage maintainer · M07 | Test descriptor-relative safe opens, exclusive publication, fsync ordering, disk-full handling and crash recovery on a named local Linux filesystem. Limit claims to verified semantics. |
+| Storage qualification beyond M07 | Storage maintainer · M14 | Local ext4 synthetic runs exercised no-replace rename, synchronization and process death. Qualify sustained fault conditions, real quota exhaustion, power interruption, device caches and target images separately. |
 | IPC framing and privilege/confinement profiles | Collector maintainer · M08 | Bounded length-delimited data and a supervised process tree. Identify OS conditions where termination or cleanup cannot be guaranteed, and qualify any stronger isolation separately. |
 | Rule grammar, time skew and identity joins | Detection maintainers · M10–11 | Use curated deterministic rules and conservative joins. The M06 CLI fixes JSON configuration version 1 and stable exit codes. Any additional configuration format requires its own bounded grammar. |
 | License, reproducible build toolchain, qualification images and benchmark hardware | Release maintainer · M14–15 | Pin dated images and dependencies and publish build and measurement inputs. License selection blocks distribution. |
@@ -114,6 +116,45 @@ Local test system was Kali Rolling, Linux 7.2.15+kali-amd64, x86-64. Synthetic c
 
 The verifier still relies on trusted local storage, kernel and procfs. I/O deadlines remain cooperative. Local tests do not qualify other distributions or the open M05-B filesystem cases. Capture completeness and integrity do not establish source truth or custody. Collection, analysis generation, persistence, recovery and general-purpose replay remain future work.
 
+### M07 implementation and acceptance evidence
+
+The maintainer approved the independent M06 review and fast-forward merge at
+`78759a5`. The approval included the manual verification, JSON and supplied
+analysis demonstration, ordinary collect exit 6, offline packaging and 240
+passing tests on each supported interpreter described above.
+
+The M07 writer uses private stage ownership, immutable checkpoint snapshots and
+a verified fresh publication candidate. Explicit recovery restores the exact
+committed closure, preserves unattempted coverage and binds an existing result
+to the seal. The fixture adapter publishes validated analysis separately. D01,
+D02, D04, D06 and D07 now have executable synthetic writer coverage. The
+blueprint also records the maintainer's measurable differentiation requirement.
+[Implementation and protocol](docs/M07_Persistence.md)
+
+| Check | M07 result |
+|---|---|
+| Primary full suite | `LINVEST_TEST_EXT_PARENT=<private ext4 parent> .venv/bin/pytest -q -ra` passed 313 tests in 23.09 s on CPython 3.14.10. All 240 original cases and 73 new cases ran. |
+| Compatibility full suite | From /tmp, with PYTHONPATH unset and the private ext4 test parent selected, the installed CPython 3.11.15 interpreter ran `python -I -m pytest -q -ra -o pythonpath= /home/kali/linvest/tests`. All 313 tests passed in 22.16 s. Neither full run skipped any cases. |
+| Static and dependency checks | Ruff 0.17.6 lint, formatting and security rules passed. Strict mypy 1.20.2 passed on 14 package modules with a 3.11 target. The locked project environment was refreshed offline after the package-data change. uv 0.11.7 lock and sync checks passed and both environments passed dependency checks. |
+| Independent golden inputs | All eight `sha256sum -c SHA256SUMS` records and `jq -cS .payload analysis.json` compared with `payload.golden.json` passed. New capture manifest and replay payload matched the frozen records after replacing invocation-specific identities with fixture IDs. Same-input replay payloads matched byte for byte. |
+| Wheel | `uv build --offline --wheel` succeeded using cached locked dependencies. The wheel SHA-256 was `bc165fcfe59e4ab23195722716e5b0b45ca86f805b75c61816eca8cf33c8dbb5`. Package contents compared byte for byte among source, wheel and installed files. Isolated imports resolved under the persistent 3.11 environment's `lib/python3.11/site-packages/linvest/`. |
+| Synthetic CLI demonstration | Installed console capture returned 0 and published three objects with 82 logical and physical bytes. Verify matched manifest `369a4b0513c33611e58d5cba9f0c44e5d7d1cd882d576cf97dd3cc4dee008f26`. Auth was skipped/unavailable. Replay and supplied-analysis validation returned 0. Interruption at socket returned 130. Recovery returned 1 with one 31-byte process object. Verify returned valid_incomplete and repeat recovery returned existing_synced with the same digest. Plain collect returned 6 with stderr only. |
+| Fault injection | Short and zero-progress writes, ENOSPC, EDQUOT, failed object sync/install, checkpoint file/replace/parent failures, candidate validation/write/rename failures and both post-rename parent sync failures were injected. Tests also cover inability to persist the error record, unsupported no-replace, contention, bounded recovery and rejected hostile paths, membership and files. |
+| Process termination and offline operation | Two children used abrupt process exit on actual ext4, one before descriptor checkpoint replacement and one immediately after visible publication. Explicit recovery excluded the orphan in the first and retained the original published inode in the second. The CLI lifecycle passed a Python audit hook denying socket and child-process execution. |
+
+Tests ran unprivileged on Kali Rolling 2026.4, x86-64 Linux
+7.2.15+kali-amd64. Writer cases used private directories under /var/tmp on
+ext4. The existing reader suite exercised tmpfs temporary trees and the
+ext-family checkout. The selected writer profile rejects volatile tmpfs.
+Power loss, physical disk filling, actual enforced quotas, the named VM matrix,
+same-device bind mounts and protection against privileged mutation remain
+unqualified. File and directory sync results rely on kernel and media honesty.
+I/O deadlines are cooperative. Sealed staging is intentionally retained for
+explicit recovery. No release or distribution support claim is implied.
+
 ## Next actionable task
 
-Review M06. After maintainer approval and separate authorization, begin M07 coordinator persistence and recovery. Exercise the synthetic capture, verification and replay path through the CLI and fault-inject at publication boundaries and storage exhaustion.
+Review M07 and its local Checkpoint 1 evidence. After approval and separate
+authorization, implement M08 bounded supervised worker delivery against the
+coordinator interface. Complete the scheduled bounded gap assessment before
+choosing the M09 collector set. M17 owns formal comparative benchmarking.

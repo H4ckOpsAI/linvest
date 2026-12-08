@@ -18,12 +18,16 @@ from . import (
     AnalysisValidation,
     Diagnostic,
     Verification,
+    persistence,
+    storage,
+    synthetic,
     validate_analysis,
     verify_bundle,
 )
 from .cli_paths import read_selected, selected_parent
 from .config import LIMIT_NAMES, Config, load_config
 from .contract import Rejected, require
+from .replay import replay
 
 
 class Exit(IntEnum):
@@ -65,7 +69,22 @@ def _parser() -> argparse.ArgumentParser:
     analyze.add_argument(
         "--analysis", required=True, metavar="FILE", help="supplied analysis JSON"
     )
-    commands.add_parser("collect", help="reserved; collection is unavailable")
+    collect = commands.add_parser(
+        "collect", help="capture the bundled synthetic investigation"
+    )
+    collect.add_argument("--synthetic", action="store_true")
+    collect.add_argument("--case", help="existing private case directory")
+    collect.add_argument("--interrupt-at", choices=(*synthetic.SLOTS, "before-auth"))
+    recover = commands.add_parser(
+        "recover", help="explicitly recover a synthetic transaction"
+    )
+    recover.add_argument("--case", required=True)
+    recover.add_argument("transaction", metavar="TRANSACTION")
+    generate = commands.add_parser(
+        "replay", help="produce the reference synthetic analysis"
+    )
+    generate.add_argument("--case", required=True)
+    generate.add_argument("bundle_id", metavar="BUNDLE_ID")
     for command in (verify, analyze):
         command.add_argument(
             "bundle", metavar="BUNDLE", help="path to the bundle directory"
@@ -73,6 +92,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--manifest-sha256", metavar="HEX", help="independent manifest SHA-256"
         )
+    for command in (verify, analyze, collect, recover, generate):
         command.add_argument(
             "--format", dest="output", choices=("human", "json"), help="result format"
         )
@@ -223,11 +243,11 @@ def _render(
 
 def _run(argv: Sequence[str] | None) -> Exit:
     args = _parser().parse_args(argv)
-    if args.command == "collect":
+    if args.command == "collect" and not args.synthetic:
         print("linvest: collection is unavailable", file=sys.stderr)
         return Exit.UNAVAILABLE
     try:
-        digest = args.manifest_sha256
+        digest = getattr(args, "manifest_sha256", None)
         require(
             digest is None or re.fullmatch(r"[0-9a-f]{64}", digest) is not None,
             "reference.digest_format",
@@ -254,6 +274,9 @@ def _run(argv: Sequence[str] | None) -> Exit:
         )
         return Exit.USAGE
 
+    if args.command in ("collect", "recover", "replay"):
+        return _synthetic(args, config)
+
     try:
         with selected_parent(args.bundle) as (parent, name):
             result = verify_bundle(
@@ -271,19 +294,102 @@ def _run(argv: Sequence[str] | None) -> Exit:
 
     # Write exact UTF-8 and handle short writes without buffering a broken pipe
     # until interpreter shutdown, which would change the exit status.
-    pending = memoryview(
-        _render(args.command, config, result, analysis).encode("utf-8")
-    )
-    while pending:
-        written = os.write(sys.stdout.fileno(), pending)
-        if written == 0:
-            raise OSError("stdout write made no progress")
-        pending = pending[written:]
+    _write_stdout(_render(args.command, config, result, analysis))
     if status == Exit.OPERATIONAL:
         print(
             "linvest: verification could not finish due to an operational error",
             file=sys.stderr,
         )
+    return status
+
+
+def _write_stdout(text: str) -> None:
+    pending = memoryview(text.encode("utf-8"))
+    while pending:
+        written = os.write(sys.stdout.fileno(), pending)
+        if written == 0:
+            raise OSError("stdout write made no progress")
+        pending = pending[written:]
+
+
+def _synthetic(args: argparse.Namespace, config: Config) -> Exit:
+    if not args.case:
+        print("linvest: synthetic capture requires --case", file=sys.stderr)
+        return Exit.USAGE
+    stage = (
+        storage.token()
+        if args.command == "collect"
+        else getattr(args, "transaction", None)
+    )
+    if stage is not None and persistence.HEX.fullmatch(stage) is None:
+        print("linvest: invalid transaction handle", file=sys.stderr)
+        return Exit.USAGE
+    result: dict[str, object] = {
+        "schema_version": "1.0",
+        "command": args.command,
+        "synthetic": True,
+    }
+    if stage is not None:
+        result["transaction"] = stage
+    try:
+        with (
+            selected_parent(args.case) as (parent, name),
+            storage.case_directory(parent, name) as case,
+        ):
+            if args.command == "replay":
+                result.update(asdict(replay(case, args.bundle_id, config.limits)))
+            elif args.command == "recover":
+                result.update(
+                    asdict(persistence.recover(case, args.transaction, config.limits))
+                )
+            else:
+                result.update(
+                    asdict(
+                        persistence.capture(
+                            case,
+                            str(stage),
+                            config.limits,
+                            interrupt_at=args.interrupt_at,
+                        )
+                    )
+                )
+        status = (
+            Exit.INCOMPLETE
+            if result.get("capture_state") == "incomplete"
+            else Exit.COMPLETE
+        )
+    except (OSError, Rejected, KeyboardInterrupt) as exc:
+        if isinstance(exc, KeyboardInterrupt):
+            code, status = "interrupted", Exit.INTERRUPTED
+        elif isinstance(exc, Rejected):
+            code = exc.diagnostic.code
+            status = (
+                Exit.OPERATIONAL
+                if code.startswith("publication.")
+                else _failure(exc.diagnostic)
+            )
+        else:
+            code = {
+                errno.ENOSPC: "storage_full",
+                errno.EDQUOT: "storage_full",
+                errno.EEXIST: "publication.collision",
+                errno.EAGAIN: "transaction.busy",
+            }.get(exc.errno or 0, _path_diagnostic(exc).code)
+            status = Exit.OPERATIONAL
+        result.update(
+            disposition={
+                "publication.visible_sync_unconfirmed": "visible_sync_unconfirmed",
+                "publication.synced_deadline": "published_synced",
+            }.get(code, "unconfirmed"),
+            diagnostic=code,
+        )
+        print("linvest: " + code, file=sys.stderr)
+    data = (
+        json.dumps(result)
+        if config.output == "json"
+        else "\n".join(f"{key}: {value}" for key, value in result.items())
+    )
+    _write_stdout(data + "\n")
     return status
 
 

@@ -66,3 +66,26 @@ Full disk imaging, full memory acquisition, packet capture and continuous monito
 ## Boundaries still requiring decisions
 
 M06 defines the initial JSON configuration grammar. A rule grammar and any additional configuration formats require separate decisions. External plugin verification, encrypted export and distributed execution have no approved trust or key lifecycle. Signature-assisted custody is separate from internal bundle verification. Release packaging, stronger confinement, expanded rule semantics and field-level AI disclosure all require later specifications. The project status assigns these decisions to their first dependent milestone.
+
+## M07 persistence profile and product direction
+
+The maintainer authorized implementation of D01, D02, D04, D06 and D07 at
+78759a5. The private checkpoint has an independent version. Original and
+derived v1.0 records, verification, configuration precedence and existing CLI
+invocations retain their contracts. Synthetic capture, explicit recovery and
+fixture-specific replay are additive interfaces. Operators select persistent local ext4. The writer admits ext-family magic and
+requires working secure opens, directory synchronization and atomic no-replace
+rename. This narrower writer profile addresses publication durability.
+The reader retains its approved filesystem profile. [Persistence specification](M07_Persistence.md)
+
+The maintainer requires measurable improvements to investigation workflows.
+Priorities are cross-domain correlation, explicit coverage and detection
+eligibility, byte-traceable findings, contradiction-aware reasoning, repeatable
+offline analysis, prioritized investigative guidance and optional grounded AI.
+Native utilities and third-party tools can supply evidence. Their conclusions
+require independent evaluation, and redistribution requires license review.
+Claims of comparative advantage require equivalent workflows and documented
+measurements of detection quality, false alerts, evidence traceability, analyst
+effort, resource consumption and setup complexity. A bounded gap assessment
+before M09 informs collection and detection priorities. M17 owns formal
+competitive benchmarking.

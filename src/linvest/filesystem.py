@@ -34,7 +34,7 @@ def check_platform() -> None:
         raise Rejected("filesystem.unsupported")
 
 
-def check_parent(parent: int) -> None:
+def check_parent(parent: int, *, persistent: bool = False) -> None:
     check_platform()
     require(parent >= 0 and stat.S_ISDIR(os.fstat(parent).st_mode), "filesystem.parent")
     # Linux x86-64 struct statfs begins with a native long f_type.
@@ -42,7 +42,8 @@ def check_parent(parent: int) -> None:
     buf = (ctypes.c_long * 32)()
     if ctypes.CDLL(None, use_errno=True).fstatfs(parent, ctypes.byref(buf)) < 0:
         raise Rejected("filesystem.unsupported")
-    require(buf[0] in (0xEF53, 0x01021994), "filesystem.unsupported")
+    admitted = (0xEF53,) if persistent else (0xEF53, 0x01021994)
+    require(buf[0] in admitted, "filesystem.unsupported")
 
 
 def _open(parent: int, name: str, flags: int) -> int:

@@ -16,7 +16,7 @@ linvest = "linvest.cli:main"
 dev = ["pytest>=8,<10", "hypothesis>=6,<7", "ruff>=0.12,<1", "mypy>=1.16,<2", "types-jsonschema", "setuptools==80.9.0"]
 
 [tool.setuptools.package-data]
-linvest = ["schemas/*.json", "py.typed"]
+linvest = ["schemas/*.json", "reference/*", "py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
