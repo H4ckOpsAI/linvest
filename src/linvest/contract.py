@@ -101,10 +101,32 @@ _SCALAR = re.compile(rb"true|false|null")
 _MAX_INT = 2**63 - 1
 
 
-def _frame(data: bytes, budget: Budget) -> None:
+@dataclass(frozen=True)
+class FramedArray:
+    data: bytes
+    limits: Limits
+    nodes: int
+    depth: int
+    work: int
+
+    @classmethod
+    def validate(cls, rows: list[Document], budget: Budget) -> FramedArray:
+        data = deterministic_bytes(rows).removesuffix(b"\n")
+        phase = budget.phase()
+        nodes, depth = _frame(data, phase)
+        return cls(
+            data, budget.limits, nodes, depth, phase.limits.work - phase.remaining
+        )
+
+
+def _frame(
+    data: bytes, budget: Budget, framed_array: FramedArray | None = None
+) -> tuple[int, int]:
     limits = budget.limits
     stack: list[list[int]] = []
-    pos = nodes = 0
+    pos = nodes = depth = 0
+    if framed_array is not None and framed_array.limits != limits:
+        framed_array = None
     while pos < len(data):
         budget.tick()
         char = data[pos]
@@ -122,9 +144,24 @@ def _frame(data: bytes, budget: Budget) -> None:
             require(len(value) <= limits.string_chars, "limit.string")
             require(not any(0xD800 <= ord(c) <= 0xDFFF for c in value), "json.unicode")
             pos = token.end()
+        elif (
+            char == 91
+            and framed_array is not None
+            and data.startswith(framed_array.data, pos)
+        ):
+            # Reuse only an exact, previously framed array. Account for its
+            # contribution to the enclosing document's limits before skipping.
+            depth = max(depth, len(stack) + framed_array.depth)
+            require(depth <= limits.depth, "limit.depth")
+            nodes += framed_array.nodes
+            require(nodes <= limits.nodes, "limit.nodes")
+            pos += len(framed_array.data)
+            framed_array = None  # Reuse at most once per document.
+            continue
         elif char in b"[{":
             stack.append([char, 0])
-            require(len(stack) <= limits.depth, "limit.depth")
+            depth = max(depth, len(stack))
+            require(depth <= limits.depth, "limit.depth")
             pos += 1
         elif char in b"]}":
             require(
@@ -157,6 +194,7 @@ def _frame(data: bytes, budget: Budget) -> None:
         nodes += 1
         require(nodes <= limits.nodes, "limit.nodes")
     require(not stack, "json.syntax")
+    return nodes, depth
 
 
 def check_framing(data: bytes, budget: Budget) -> None:
@@ -173,13 +211,18 @@ def _pairs(pairs: list[tuple[str, Any]]) -> Document:
     return result
 
 
-def decode(data: bytes, budget: Budget) -> Document:
+def decode(
+    data: bytes, budget: Budget, framed_array: FramedArray | None = None
+) -> Document:
     require(type(data) is bytes, "input.bytes_required")
     require(len(data) <= budget.limits.metadata_bytes, "limit.metadata")
     try:
         # Decode explicitly. json.loads(bytes) also accepts UTF-16 and UTF-32.
         decoded = data.decode("utf-8", "strict")
-        _frame(data, budget)
+        if framed_array is None:
+            _frame(data, budget)
+        else:
+            _frame(data, budget, framed_array)
         result = json.loads(decoded, object_pairs_hook=_pairs)
     except UnicodeError:
         raise Rejected("json.utf8") from None
@@ -301,7 +344,7 @@ def structure(doc: Document, kind: Kind, budget: Budget) -> None:
     budget.tick()
 
 
-def deterministic_bytes(payload: Document) -> bytes:
+def deterministic_bytes(payload: Document | list[Document]) -> bytes:
     """Serialize an already validated deterministic payload in its supplied array order."""
     return (
         json.dumps(

@@ -192,12 +192,18 @@ def selected(source: Source, name: bytes) -> Source | None:
 
 def account_issue(data: bytes, fields: int, *, incomplete: bool) -> str:
     """Minimal shape and legacy credential-field gate before framing."""
-    for line in data.split(b"\n"):
+    lines = data.split(b"\n")
+    for line in lines:
         if not line:
             continue
         parts = line.split(b":", 3)
         if len(parts) > 1 and MARKER.fullmatch(parts[1]) is None:
             return "field_unknown"
+    # An unterminated final password field can be the prefix of a longer
+    # credential, including when the initially pinned extent ends there.
+    tail = lines[-1].split(b":", 2)
+    if len(tail) == 2 and tail[1]:
+        return "field_unknown"
     if incomplete:
         return ""
     return (
@@ -209,7 +215,7 @@ def account_issue(data: bytes, fields: int, *, incomplete: bool) -> str:
                 not re.fullmatch(rb"[0-9]{1,10}", field) or int(field) >= 2**32
                 for field in parts[2 : 4 if fields == 7 else 3]
             )
-            for line in data.split(b"\n")
+            for line in lines
             if line
         )
         else ""
@@ -264,7 +270,7 @@ def file_extent(
         require(
             start == 0
             and not data
-            and (reason != "field_unknown" or kind == "account"),
+            and (reason != "field_unknown" or kind == "account" and size >= 2),
             "system.extent",
         )
         return {reason}
@@ -295,10 +301,11 @@ def file_extent(
         basic = account_issue(
             data,
             7 if fixed == "/etc/passwd" else 4,
-            incomplete=read_fail or size > limit,
+            incomplete=len(data) < size,
         )
         require(
-            basic != "field_unknown" and (reason == "malformed_input") == bool(basic),
+            basic != "field_unknown"
+            and (read_fail or (reason == "malformed_input") == bool(basic)),
             "system.account",
         )
     if (
@@ -356,8 +363,27 @@ def file_observation(
             "system.stat",
         )
         return False
+    kind = source.kind
     require(
-        size == before[6] and (before == after or reason == "source_changed"),
+        size == before[6]
+        and mode <= 0xFFFF
+        and stat.S_IFMT(mode)
+        in (
+            stat.S_IFREG,
+            stat.S_IFDIR,
+            stat.S_IFLNK,
+            stat.S_IFIFO,
+            stat.S_IFSOCK,
+            stat.S_IFCHR,
+            stat.S_IFBLK,
+        )
+        and (
+            not any(after)
+            or after[:2] == before[:2]
+            and after[2] <= 0xFFFF
+            and stat.S_IFMT(after[2]) == stat.S_IFMT(mode)
+        )
+        and (before == after or reason in ("source_changed", "field_unknown")),
         "system.stat",
     )
     if stat.S_ISLNK(mode):
@@ -369,17 +395,20 @@ def file_observation(
             "enablement",
             "legacy",
         )
-        require(
-            offset == 0
-            and len(raw) <= live.LINK_BYTES
-            and 0 not in raw
-            and (link or not raw)
-            and reason in ("", *live.ACCESS_FAILURES)
-            and (not link or bool(raw) or bool(reason))
-            and (not link or bool(reason) or len(raw) == size)
-            and (link or source.kind == "metadata" or bool(reason)),
-            "system.link",
-        )
+        if raw:
+            valid = (
+                link
+                and 0 not in raw
+                and len(raw) == size <= live.LINK_BYTES
+                and reason in ("", "source_changed")
+            )
+        elif link:
+            valid = reason in live.ACCESS_FAILURES
+        elif kind == "metadata":
+            valid = reason in ("", "source_changed")
+        else:
+            valid = reason in ("unsupported_source", "source_changed")
+        require(offset == 0 and valid, "system.link")
         if source.kind == "legacy" and bytes(raw) not in (b"usr/lib", b"/usr/lib"):
             issues.add("unsupported_source")
     elif source.kind == "legacy" and stat.S_ISDIR(mode):
@@ -421,21 +450,28 @@ def file_observation(
         require(
             offset == 0
             and not raw
-            and reason in ("", *live.ACCESS_FAILURES)
-            and (source.kind != "unit-link" or bool(reason))
-            and (
-                source.kind != "authorized-key-stat"
-                or stat.S_ISREG(mode)
-                or bool(reason)
+            and reason
+            in (
+                ("", "source_changed")
+                if kind == "metadata"
+                or kind == "authorized-key-stat"
+                and stat.S_ISREG(mode)
+                else ("unsupported_source", "source_changed")
             ),
             "system.metadata",
         )
     elif not source.entries and stat.S_ISREG(mode) and source.kind != "legacy":
-        require(
-            before[3] == 1 or reason in ("unsupported_source", "source_changed"),
-            "system.links",
-        )
-        issues.update(file_extent(source, offset, size, bytes(raw), reason, fixed))
+        if before[3] != 1:
+            require(
+                not (offset or raw)
+                and reason in ("unsupported_source", "source_changed"),
+                "system.links",
+            )
+        else:
+            require(reason != "unsupported_source", "system.reason")
+            issues.update(file_extent(source, offset, size, bytes(raw), reason, fixed))
+            if before != after:
+                issues.add("source_changed")
     else:
         require(
             offset == 0

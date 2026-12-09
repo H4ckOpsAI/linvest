@@ -68,7 +68,7 @@ def reopen(fd_dir: int, pin: int, flags: int) -> int:
 def regular(
     fd_dir: int, pin: int, before: Stamp, source: policy.Source, fixed: str
 ) -> tuple[int, bytes, str]:
-    if before.links != 1:
+    if not stat.S_ISREG(before.mode) or before.links != 1:
         return 0, b"", "unsupported_source"
     kind = source.kind
     limit = (
@@ -109,7 +109,7 @@ def regular(
         issue = policy.account_issue(
             raw,
             7 if fixed == "/etc/passwd" else 4,
-            incomplete=bool(reason) or before.size > limit,
+            incomplete=len(raw) < before.size,
         )
         if issue == "field_unknown":
             return 0, b"", issue
@@ -169,8 +169,8 @@ def enumerate_names(fd: int, source: policy.Source) -> tuple[list[bytes], str]:
                 names.add(name)
     except OSError as exc:
         reason = cause(exc)
-        if names and reason == "permission_denied":
-            reason = "read_error"
+    if names and reason in ("permission_denied", "source_absent", "unsupported_source"):
+        reason = "read_error"
     return sorted(names), reason
 
 
@@ -218,8 +218,15 @@ def inspect(
             fd_dir,
         )
     elif stat.S_ISDIR(mode) and source.entries:
-        with live.opened(reopen(fd_dir, pin, os.O_RDONLY | os.O_DIRECTORY)) as fd:
-            return children(fd, source, fixed, fd_dir, obs)
+        fd = reopen(fd_dir, pin, os.O_RDONLY | os.O_DIRECTORY)
+        nested = []
+        try:
+            with live.opened(fd):
+                nested = children(fd, source, fixed, fd_dir, obs)
+        except OSError as exc:
+            cause(exc)
+            obs.reason = "read_error"
+        return nested
     elif source.kind in ("metadata", "ssh-key-metadata"):
         if source.kind == "ssh-key-metadata" and not stat.S_ISREG(mode):
             obs.reason = "unsupported_source"
@@ -275,7 +282,10 @@ def observe(
                 nested = inspect(pin, source, fixed, fd_dir, obs)
             except (OSError, live.SourceError, Rejected) as exc:
                 obs.reason = cause(exc)
-            obs.after = stamp(pin)
+            try:
+                obs.after = stamp(pin)
+            except OSError as exc:
+                cause(exc)  # Resource failures still abort the worker.
             try:
                 with live.opened(
                     _open(parent, locator, PIN, mount_anchor=mount_anchor)
@@ -284,12 +294,8 @@ def observe(
             except (OSError, Rejected) as exc:
                 cause(exc)
                 changed = True
-            if changed or obs.before != obs.after:
-                # Do not turn a withheld account field into an admissible payload.
-                if obs.reason == "field_unknown":
-                    obs = Observation(reason="source_changed")
-                else:
-                    obs.reason = "source_changed"
+            if (changed or obs.before != obs.after) and obs.reason != "field_unknown":
+                obs.reason = "source_changed"
     except (OSError, live.SourceError, Rejected) as exc:
         obs.reason = cause(exc)
     record = live.Record(

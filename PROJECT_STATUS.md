@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M01–M09-B, including M09-B-R1, are approved and merged.** The maintainer authorized M09-C from clean main at `a0d12e5`, with 542 passing tests on both approved interpreters and zero skips. M09-C adds the installed `linux-system` 1.0 profile and is pending maintainer review. [M09-C implementation and qualification](docs/M09C_System_Collection.md)
+**M01–M09-B, including M09-B-R1, are approved and merged.** The maintainer authorized M09-C from clean main at `a0d12e5`. M09-C baseline `5bf1f21` on `review/m09c-system-collection` was provisionally accepted with 583 passing tests on both approved interpreters. The authorized M09-C-R1 review covers source admission, journal cleanup, scope capacity, account-field protection and coordinator work. Final approval is pending. [M09-C implementation and qualification](docs/M09C_System_Collection.md)
 
 ## Recovery baseline and completed milestones
 
@@ -333,11 +333,45 @@ of the coordinator work budget. Larger collection workloads, distribution
 qualification beyond the tested Kali host, and stronger containment and
 durability qualification remain open.
 
+### M09-C-R1 disposition
+
+| Finding | Result |
+|---|---|
+| R1 | Confirmed offline inconsistency for initial zero- or multi-link regular files and impossible combinations of final identity, reasons and payloads. The reader and verifier preserve pinned exact bytes after legitimate replacement or read failure, and require metadata-only outcomes for ineligible sources. Rehashed synthetic bundles verify their manifest and object digests and fail the corresponding source-policy checks. |
+| R2 | Confirmed the journal subprocess context could wait without a timeout after a reap or termination failure. A 1.5-second drain and normal-wait allowance is followed by a 100 ms direct-child reap allowance when stopped. Utility failures hand group cleanup to the existing supervisor. Synthetic tests exercised no output, partial output, ceilings, abnormal exit, inherited pipe descriptors, termination/reap failure and cancellation. |
+| R3 | All fixed scope inventories fit the existing envelope. Exact maxima total 1,565,822 encoded bytes and 295 records. The largest scope is units at 452,029 encoded bytes, 445,856 packed record-body bytes before encoding and 137 records. Exact-max fixtures and long enablement links exercised the bounds. |
+| R4 | Confirmed ambiguity at a nonempty unterminated final passwd or group password field. The shared lexical check withholds the full content span with `field_unknown` and preserves available metadata, even after replacement. Partial exact bytes with a closed marker field remain admissible. The protection applies to the selected colon-delimited field in captured bytes. |
+| R5 | Confirmed redundant framing of the same plan in repeated checkpoints and duplicate serialization of each checkpoint body. Exact-array reuse preserves enclosing limits, per-checkpoint historical work checks and snapshot validation. The ordinary run used 95,458 of 131,072 work units on both interpreters. The measured baseline used 121,952. Limits and write/verify boundaries remain in force. |
+
+The controlled minimal and maximum-record workloads took 27,379 and 100,530
+work units. The latter published and verified 17 artifacts, 1,188 source
+records and 4,292,312 logical bytes. The same workload exhausted a 50,000-unit
+limit. Default-budget recovery published a verified incomplete original with
+13 previously committed artifacts, and repeat recovery returned
+`existing_synced`. Ordinary-user system captures admitted 16 artifacts and
+466 framed records. Real SIGINT at a units-transfer boundary returned 130,
+and recover/verify/repeat returned `1/1/1` with 15 committed objects retained
+and a 15,115-byte pending prefix excluded on each interpreter.
+[Work, capacity and recovery detail](docs/M09C_System_Collection.md)
+
+| R1 qualification gate | Observed result |
+|---|---|
+| CPython 3.14.10 source | Full suite 623 passed in 89.93 s. The two changed cleanup probes then passed on the same package source. |
+| CPython 3.11.15 installed wheel | Full isolated suite 623 passed in 89.35 s from `/tmp`, with `PYTHONPATH` unset and pytest source `pythonpath` disabled. Both suites retained all 583 baseline cases and had zero skips. |
+| Static and frozen contracts | Ruff lint, format and security checks passed. Strict mypy passed on 25 modules. All eight frozen fixture hashes and the independent `jq -cS` canonical payload comparison passed. |
+| Offline packaging | Offline lock, locked sync and both environment dependency checks passed. The isolated build cache lacked setuptools 80.9.0. The offline build used the installed pin with `--no-build-isolation`, followed by offline wheel reinstall and dependency check in the existing 3.11 environment. All 32 source, wheel and installed files matched byte for byte. Wheel SHA-256 `67899a196d5efb0ca0374a8a150e39c9e1e3783b29076664d77e367b7df0f395`. |
+
+R1 qualification reused the established private local ext4 test parent on
+Kali Rolling x86-64 Linux `7.2.15+kali-amd64`, with UID 1000 and zero effective
+capabilities. The Linux distribution matrix, best- and worst-case pipe and
+storage behavior, real quota and power faults and independent containment
+review still require qualification. M14 will quantify those effects on
+coordinator and recovery headroom. M17 will compare work, time, volume and
+coverage under matched access, datasets and recovery scenarios. No evidence
+schema, frozen fixture or dependency changed. The fixed installed selectors
+and valid volatile and synthetic evidence remain compatible.
+
 ## Next actionable task
 
-Review M09-C against the source and installed-wheel gates. After approval,
-authorize M10 for deterministic parsing and normalization of both installed
-live profiles. Begin with an offline exact-span iterator, then add typed
-source observations, evidence references, scope and clock propagation, and
-golden samples for adverse and ambiguous input. Defer coverage-aware joins,
-detection, reporting and wider acquisition to their roadmap gates.
+Maintainer review of the M09-C-R1 diff and qualification results. M10 requires
+separate authorization after M09-C approval.

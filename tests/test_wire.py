@@ -80,6 +80,32 @@ def test_budget_time_and_work(case, monkeypatch):
     assert case.verify().diagnostics[0].code == "limit.time"
 
 
+def test_framed_array_reuse_preserves_enclosing_limits_and_shared_work():
+    rows = [{"a": ["text"]}]
+    doc = {"prefix": [1, 2], "plan": rows}
+    data = contract.deterministic_bytes(doc)
+    root = Budget(Limits())
+    array = contract.FramedArray.validate(rows, root)
+    full = root.phase()
+    assert decode(data, full) == doc
+    before = root.remaining
+    assert decode(data, root.phase(), array) == doc
+    assert before - root.remaining == full.limits.work - full.remaining - array.work + 1
+
+    for limits, code in (
+        (Limits(depth=3), "limit.depth"),
+        (Limits(nodes=8), "limit.nodes"),
+    ):
+        array = contract.FramedArray.validate(rows, Budget(limits))
+        with pytest.raises(Rejected, match=code):
+            decode(data, Budget(limits), array)
+    different = data.replace(b'"text"', b'"' + b"x" * 4097 + b'"')
+    with pytest.raises(Rejected, match="limit.string"):
+        decode(
+            different, Budget(root.limits), contract.FramedArray.validate(rows, root)
+        )
+
+
 @pytest.mark.parametrize(
     "kwargs", [{"depth": 25}, {"depth": 0}, {"work": False}, {"seconds": -1}]
 )

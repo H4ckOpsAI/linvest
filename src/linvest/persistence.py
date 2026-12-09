@@ -17,6 +17,7 @@ from .contract import (
     DEFAULT_LIMITS,
     Budget,
     Document,
+    FramedArray,
     Limits,
     Rejected,
     check_framing,
@@ -89,18 +90,18 @@ class Checkpoint:
             "active": self.active,
             "sealed": self.sealed,
         }
-        return deterministic_bytes(
-            {
-                "version": self.profile.checkpoint,
-                "body": body,
-                "sha256": sha(deterministic_bytes(body)),
-            }
-        )
+        data = deterministic_bytes(body)
+        # Preserve the canonical outer key order and hash the canonical body
+        # including its newline. Embed the same body without its final newline.
+        trailer = f',"sha256":"{sha(data)}","version":{self.profile.checkpoint}}}\n'
+        return b'{"body":' + data.removesuffix(b"\n") + trailer.encode("ascii")
 
     @classmethod
-    def parse(cls, data: bytes, stage: str, budget: Budget) -> Checkpoint:
+    def parse(
+        cls, data: bytes, stage: str, budget: Budget, plan: FramedArray | None = None
+    ) -> Checkpoint:
         budget = budget.phase()
-        doc = decode(data, budget)
+        doc = decode(data, budget, plan)
         require(
             type(doc.get("version")) is int and doc["version"] in (1, 2),
             "unsupported.checkpoint",
@@ -201,7 +202,10 @@ class Checkpoint:
         budget.tick()
         if isinstance(profile, profiles.StreamProfile):
             require(
-                budget.limits.work - budget.remaining - extra_framing_work
+                budget.limits.work
+                - budget.remaining
+                - extra_framing_work
+                + (plan.work - 1 if plan is not None else 0)
                 <= limits.work,
                 "limit.work",
             )
@@ -236,12 +240,17 @@ class Transaction:
         self.started = 0.0
         self.checkpoint_failed = False
         self.staged_temporary: set[str] = set()
+        self.framed_plan: FramedArray | None = None
 
     def commit(self, state: Checkpoint) -> None:
         require(not self.checkpoint_failed, "checkpoint.reopen_required")
         self.budget.tick(0)
         data = state.encode()
-        checked = Checkpoint.parse(data, self.stage, self.budget)
+        checked = Checkpoint.parse(data, self.stage, self.budget, self.framed_plan)
+        if not hasattr(self, "state") and isinstance(checked.profile, LiveProfile):
+            self.framed_plan = FramedArray.validate(
+                checked.manifest["plan"], self.budget
+            )
         temp = "checkpoint-" + storage.token()
         self.checkpoint_failed = True
         storage.store_file(self.tmp, temp, data, self.budget)

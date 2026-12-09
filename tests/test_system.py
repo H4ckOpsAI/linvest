@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 import sys
+from dataclasses import replace
 
 import pytest
 from test_persistence import STAGE, admitted, checkpoint, opened, stage
@@ -18,7 +19,7 @@ from linvest import system_policy as policy
 from linvest import system_sources as src
 from linvest.contract import Limits, Rejected, deterministic_bytes
 from linvest.live_framing import encode, spans
-from linvest.live_profile import LIVE
+from linvest.live_profile import LIVE, SCOPED
 from linvest.system_profile import SYSTEM
 
 PASSWD = b"example:x:1000:1000:Example:/home/elsewhere:/bin/sh\n"
@@ -525,3 +526,662 @@ def test_ssh_symlink_and_symlinked_parent_remain_outside_content(system_tree):
     key.parent.symlink_to(target.parent)
     data, claim = collect(system_tree, "ssh")
     assert b"excluded-host-key" not in data and "unsupported_source" in claim["issues"]
+
+
+@pytest.mark.parametrize("links", [0, 2])
+def test_initial_link_gate_survives_path_replacement(system_tree, monkeypatch, links):
+    path = system_tree / "etc/passwd"
+    original = path.stat()
+    if links == 2:
+        os.link(path, path.with_suffix(".link"))
+    stamp = src.stamp
+    called = False
+
+    def change(fd):
+        nonlocal called
+        info = stamp(fd)
+        if info.inode == original.st_ino and not called:
+            called = True
+            path.unlink()
+            path.write_bytes(b"replacement:x:1:1::/:/bin/sh\n")
+            # A zero-link stamp is possible when unlink wins before fstat.
+            return info._replace(links=links)
+        return info
+
+    reopen = src.reopen
+
+    def opened_content(fd_dir, pin, flags):
+        assert stamp(pin).inode != original.st_ino
+        return reopen(fd_dir, pin, flags)
+
+    monkeypatch.setattr(src, "stamp", change)
+    monkeypatch.setattr(src, "reopen", opened_content)
+    data, claim = collect(system_tree, "accounts")
+    assert called and claim["issues"] == ["source_changed"]
+    assert next(payloads(data))[1:5] == (0, len(PASSWD), "source_changed", b"")
+
+
+@pytest.mark.parametrize(
+    "failure", [errno.EIO, errno.EACCES, "eof", "missing-final-stat"]
+)
+def test_pinned_regular_exact_prefix_survives_read_errors(
+    system_tree, monkeypatch, failure
+):
+    path = system_tree / "var/log/auth.log"
+    inode = path.stat().st_ino
+    original = b"Q" * (policy.LOG_BYTES + 500)
+    path.write_bytes(original)
+    pread = os.pread
+    calls = 0
+
+    def read(fd, n, offset):
+        nonlocal calls
+        if os.fstat(fd).st_ino == inode:
+            calls += 1
+            if calls == 2 and failure != "missing-final-stat":
+                if failure == "eof":
+                    return b""
+                raise OSError(failure, "synthetic read failure")
+        return pread(fd, n, offset)
+
+    if failure == "missing-final-stat":
+        stamp = src.stamp
+        samples = 0
+
+        def missing(fd):
+            nonlocal samples
+            info = stamp(fd)
+            if info.inode == inode:
+                samples += 1
+                if samples == 3:
+                    raise OSError(errno.EIO, "synthetic stat failure")
+            return info
+
+        monkeypatch.setattr(src, "stamp", missing)
+    monkeypatch.setattr(os, "pread", read)
+    data, claim = collect(system_tree, "auth-files")
+    _, at, size, reason, raw, _ = next(payloads(data))
+    assert at == 500 and size == len(original) and raw == original[at : at + len(raw)]
+    expected = "source_changed" if isinstance(failure, str) else "read_error"
+    assert reason == expected and claim["issues"] == ["byte_limit", expected]
+    assert len(raw) == (policy.LOG_BYTES if failure == "missing-final-stat" else 16384)
+
+
+@pytest.mark.parametrize("kind", ["passwd", "group"])
+@pytest.mark.parametrize(
+    "boundary", ["ceiling", "short_read", "eof", "replacement", "closed"]
+)
+def test_account_field_admission_boundaries(system_tree, monkeypatch, kind, boundary):
+    path = system_tree / "etc" / kind
+    safe = PASSWD if kind == "passwd" else GROUP
+    withheld = boundary != "closed"
+    if boundary == "ceiling":
+        raw = b"\n" * (policy.FILE_BYTES - 6) + b"name:!synthetic-credential:suffix\n"
+    elif boundary == "replacement":
+        raw = b"malformed:synthetic-credential\n"
+    else:
+        raw = safe + (
+            b"name:*synthetic-credential:suffix\n" if withheld else b"name:x:later"
+        )
+    path.write_bytes(raw)
+    inode = path.stat().st_ino
+    read = os.pread
+    calls = 0
+
+    def observed(fd, n, offset):
+        nonlocal calls
+        if os.fstat(fd).st_ino == inode:
+            calls += 1
+            if boundary == "replacement" and calls == 1:
+                path.rename(path.with_suffix(".old"))
+                path.write_bytes(safe)
+            if boundary in ("short_read", "eof", "closed"):
+                if calls == 1:
+                    return read(fd, len(safe) + (7 if withheld else 9), offset)
+                if boundary == "eof":
+                    return b""
+                raise OSError(errno.EIO, "synthetic partial read")
+        return read(fd, n, offset)
+
+    monkeypatch.setattr(os, "pread", observed)
+    data, claim = collect(system_tree, "accounts")
+    _, offset, size, reason, value, at = list(payloads(data))[kind == "group"]
+    assert offset == 0 and size == len(raw) and b"synthetic-credential" not in data
+    row = list(spans(data, magic=policy.MAGIC))[kind == "group"]
+    assert policy.STAMP.unpack_from(row.data, policy.METADATA.size)[1] == inode
+    if withheld:
+        assert (
+            not value
+            and reason == "field_unknown"
+            and "field_unknown" in claim["issues"]
+        )
+        if boundary == "replacement":
+            assert "source_changed" in claim["issues"]
+    else:
+        assert reason == "read_error" and value == raw[: len(safe) + 9]
+        assert data[at : at + len(value)] == value
+
+
+@pytest.mark.parametrize(
+    "scope,change,diagnostic",
+    [
+        ("accounts", "non_single", "system.links"),
+        ("accounts", "credential", "system.account"),
+        ("accounts", "uncertain_field", "system.account"),
+        ("accounts", "inode", "system.stat"),
+        ("accounts", "denied_bytes", "system.extent"),
+        ("accounts", "single_unsupported", "system.reason"),
+        ("accounts", "unrecognized_type", "system.stat"),
+        ("units", "symlink_error_bytes", "system.link"),
+        ("ssh", "keys_bytes", "system.metadata"),
+        ("cron", "denied_directory_members", "system.directory"),
+    ],
+)
+def test_public_verifier_rejects_rehashed_impossible_acquisition(
+    workspace, synthetic_dispatch, scope, change, diagnostic
+):
+    with opened(workspace) as case:
+        pub = p.capture_stream(case, STAGE, profile=SYSTEM)
+    bundle = workspace / "bundles" / pub.bundle_id
+    path = bundle / "manifest.json"
+    manifest = json.loads(path.read_bytes())
+    artifact = next(a for a in manifest["artifacts"] if a["scope_id"] == scope)
+    claim = next(
+        s["observed"][0]
+        for row in manifest["attempts"]
+        for s in row["scopes"]
+        if s["scope_id"] == scope
+    )
+    object_path = bundle / artifact["path"]
+    data = bytearray(object_path.read_bytes())
+    rows = list(spans(data, magic=policy.MAGIC))
+    at = (
+        {
+            "symlink_error_bytes": next(
+                i
+                for i, row in enumerate(rows)
+                if bytes(row.data).endswith(b"/dev/null")
+            ),
+        }
+        if scope == "units"
+        else {"keys_bytes": len(rows) - 1, "denied_directory_members": 2}
+    )
+    index = at.get(change, 0)
+    row = rows[index]
+    namesize, offset, size = policy.METADATA.unpack_from(row.data)
+    meta = policy.METADATA.size
+    end = meta + 2 * policy.STAMP.size
+    before, after = (
+        src.Stamp(*policy.STAMP.unpack_from(row.data, pos))
+        for pos in (meta, meta + policy.STAMP.size)
+    )
+    name, raw = bytes(row.data[end : end + namesize]), bytes(row.data[end + namesize :])
+    reason = row.reason
+    if change == "non_single":
+        before, reason = before._replace(links=2), "source_changed"
+    elif change in ("credential", "uncertain_field"):
+        raw = (
+            b"example:synthetic-credential:1:1::/:/bin/sh"
+            if change == "credential"
+            else b"example:!"
+        )
+        before = after = before._replace(size=max(size, len(raw)))
+        reason = "source_changed"
+    elif change == "inode":
+        after, reason = after._replace(inode=after.inode + 1), "source_changed"
+    elif change in ("denied_bytes", "denied_directory_members"):
+        reason = "permission_denied"
+    elif change == "single_unsupported":
+        raw, reason = b"", "unsupported_source"
+    elif change == "unrecognized_type":
+        before = after = before._replace(mode=0xF000)
+        raw, reason = b"", "unsupported_source"
+    elif change == "symlink_error_bytes":
+        reason = "read_error"
+    else:
+        raw = b"synthetic key payload"
+    replacement = src.Observation(before, after, offset, raw, reason).pack(name)
+    header = row.offset - len(row.name) - src.live.HEADER.size
+    invalid = src.live.Record(
+        row.name,
+        src.live.Value(replacement, reason),
+        row.start,
+        row.end,
+        row.mono,
+        row.until,
+    ).encode()
+    updated = data[:header] + invalid + data[row.offset + len(row.data) :]
+    # Rebuild all external lengths, hashes, and coverage bindings. Failure is
+    # source policy, despite both the blob and manifest matching their hashes.
+    claim["length"] = artifact["length"] = len(updated)
+    scope_row = next(
+        s for a in manifest["attempts"] for s in a["scopes"] if s["scope_id"] == scope
+    )
+    reasons = sorted(set(claim["issues"]) | ({reason} if reason else set()))
+    claim["issues"] = scope_row["reasons"] = reasons
+    scope_row.update(
+        coverage="partial" if reasons else "complete",
+        limitations=[SCOPED] if reasons else [],
+    )
+    key = hashlib.sha256(updated).hexdigest()
+    object_path.rename(object_path.with_name(key))
+    object_path.with_name(key).write_bytes(updated)
+    artifact.update(sha256=key, path="raw/sha256/" + key)
+    manifest_bytes = deterministic_bytes(manifest)
+    path.write_bytes(manifest_bytes)
+    with opened(bundle.parent) as parent:
+        result = verify_bundle(
+            parent,
+            bundle.name,
+            expected_manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
+        )
+    assert result.integrity == "verified" and result.authenticity_reference == "matched"
+    assert (
+        result.profile_consistency == "failed"
+        and result.diagnostics[0].code == diagnostic
+    )
+
+
+# Exact encoded maxima include the magic, headers, file metadata, the maximum
+# selected names (64 for homes, 255 otherwise), directory lists and payloads.
+SCOPE_MAXIMA = {
+    "accounts": (197_141, 3),
+    "privilege": (142_422, 18),
+    "cron": (395_215, 105),
+    "units": (452_029, 137),
+    "ssh": (145_037, 27),
+    "auth-files": (131_430, 2),
+    "auth-journal": (102_548, 3),
+}
+
+
+@pytest.fixture
+def maximum_system(tmp_path):
+    def write(path, length):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"X" * length)
+
+    result = {}
+    for scope, sources in policy.INVENTORY.items():
+        for source in sources:
+            if source.kind == "journal":
+                moment = src.live.Record(
+                    "result", src.live.Value(policy.RESULT.pack(1, 0)), 1, 2, 1, 2
+                )
+                rows = [
+                    moment,
+                    replace(
+                        moment,
+                        name="stdout",
+                        value=src.live.Value(b"J" * policy.JOURNAL_BYTES),
+                    ),
+                    replace(
+                        moment,
+                        name="stderr",
+                        value=src.live.Value(b"D" * policy.DIAGNOSTIC_BYTES),
+                    ),
+                ]
+                data = encode(rows, magic=policy.MAGIC)
+                result[scope] = data, policy.source_claim(scope, data)
+                break
+            directory = tmp_path / (
+                source.path.removeprefix("/")
+                + ("/systemd/system" if source.kind == "legacy" else "")
+            )
+            if not source.entries:
+                write(directory, policy.FILE_BYTES)
+                continue
+            for i in range(source.entries):
+                suffix = {
+                    "unit": ".service.d",
+                    "legacy": ".service.d",
+                    "sshd.d": ".conf",
+                }.get(source.kind, "")
+                limit = 64 if source.kind == "own-homes" else 255
+                prefix = f"{i:03}"
+                name = prefix + "z" * (limit - len(prefix) - len(suffix)) + suffix
+                child = directory / name
+                if source.kind in ("unit", "legacy"):
+                    for j in range(policy.NESTED_ENTRIES):
+                        write(
+                            child / (str(j) + "n" * 249 + ".conf"), policy.ENTRY_BYTES
+                        )
+                elif source.kind == "own-homes":
+                    write(child / ".ssh/authorized_keys", policy.ENTRY_BYTES)
+                else:
+                    write(child, policy.ENTRY_BYTES)
+        else:
+            result[scope] = collect(tmp_path, scope)
+    return result
+
+
+def test_every_system_scope_at_exact_capacity(maximum_system):
+    assert {
+        scope: (len(data), claim["records"])
+        for scope, (data, claim) in maximum_system.items()
+    } == SCOPE_MAXIMA
+    assert (
+        sum(records for _, records in SCOPE_MAXIMA.values()) == policy.MAX_NEW_RECORDS
+    )
+    assert sum(length for length, _ in SCOPE_MAXIMA.values()) < 1536 << 10
+    from linvest.live_framing import MAX_RECORDS
+
+    assert all(
+        length <= src.live.MAX_BATCH and records <= MAX_RECORDS
+        for length, records in SCOPE_MAXIMA.values()
+    )
+
+
+@pytest.mark.parametrize("scenario", ["minimal", "maximum", "exhausted"])
+def test_system_work_budget_and_explicit_recovery(
+    workspace, maximum_system, monkeypatch, scenario
+):
+    from test_live import largest_process
+
+    from linvest import live_framing, live_sources
+
+    def sample(key, data=b"", reason=""):
+        return live_sources.sample(key, lambda: live_sources.Value(data, reason))
+
+    pids = [str(1_000_000_000 + i) for i in range(live_sources.PID_LIMIT)]
+    enumeration = sample("pid.entries", "\n".join(pids).encode())
+
+    def volatile(scope):
+        if scope == "context":
+            scalar = {
+                "kernel.arch": b"x86_64",
+                "worker.pid": b"1",
+                "worker.euid": b"1000",
+            }
+            yield [
+                sample(
+                    key, scalar.get(key, b""), "" if key in scalar else "source_absent"
+                )
+                for key in live_framing.HOST
+            ]
+        elif scope == "visible":
+            for at in range(0, len(pids), live_sources.BATCH_PIDS):
+                rows = [enumeration]
+                for pid in pids[at : at + live_sources.BATCH_PIDS]:
+                    for row in largest_process(pid):
+                        if row.name.split("/fd.")[-1].isdigit():
+                            row = replace(
+                                row,
+                                value=replace(row.value, data=row.value.data[:1850]),
+                            )
+                        rows.append(row)
+                yield rows
+        else:
+            yield [
+                sample("ns.net", b"net:[1234]"),
+                sample(
+                    scope,
+                    b"fixture\n".ljust(live_sources.TABLE_BYTES),
+                    "malformed_input",
+                ),
+            ]
+
+    def dispatch(inv, budget, deadline, admit, observe, cancelled, **settings):
+        for scope in (
+            *policy.SLOTS.get(inv.collector.slot, ()),
+            *live_sources.SCOPES.get(inv.collector.slot, ()),
+        ):
+            reasons = ["source_absent"]
+            if scenario != "minimal":
+                if scope in maximum_system:
+                    pieces = (maximum_system[scope],)
+                else:
+                    pieces = (
+                        (data, live_framing.source_claim(scope, batch, data))
+                        for batch, rows in enumerate(volatile(scope))
+                        for data in (encode(rows),)
+                    )
+                reasons = set()
+                for data, claim in pieces:
+                    admit(
+                        claim, (data[i : i + 16384] for i in range(0, len(data), 16384))
+                    )
+                    reasons.update(claim["issues"])
+            observe({"scope": scope, "reasons": sorted(reasons)})
+        return {"status": "success"}
+
+    monkeypatch.setattr(supervision, "supervise_stream", dispatch)
+    with opened(workspace) as case:
+        if scenario == "exhausted":
+            with pytest.raises(Rejected, match="limit.work"):
+                p.capture_stream(case, STAGE, Limits(work=50_000), profile=SYSTEM)
+            state = json.loads(checkpoint(workspace).read_bytes())
+            committed = {a["sha256"] for a in state["body"]["manifest"]["artifacts"]}
+            assert committed and not list((workspace / "bundles").iterdir())
+            with pytest.raises(Rejected, match="limit.work"):
+                p.recover(case, STAGE, limits=Limits(work=10))
+            pub = p.recover(case, STAGE)
+        else:
+            pub = p.capture_stream(case, STAGE, profile=SYSTEM)
+        verification = admitted(workspace, pub)
+        assert verification.profile_consistency == "verified"
+        assert p.recover(case, STAGE).disposition == "existing_synced"
+    if scenario == "exhausted":
+        assert verification.capture_state == "incomplete"
+        assert {s.coverage for s in verification.coverage} >= {"unknown", "partial"}
+        assert set(verification.snapshot.objects) == committed
+    elif scenario == "minimal":
+        assert pub.objects == 0 and all(
+            s.coverage == "unavailable" for s in verification.coverage
+        )
+    else:
+        doc = json.loads(verification.snapshot.manifest_bytes)
+        assert pub.objects == len(doc["artifacts"]) == 17
+        assert (
+            sum(
+                c["records"]
+                for a in doc["attempts"]
+                for s in a["scopes"]
+                for c in s["observed"]
+            )
+            == 1188
+        )
+        assert pub.logical_bytes > 3_900_000
+    print(scenario, pub.coordinator_work_units, pub.objects, pub.logical_bytes)
+
+
+@pytest.mark.parametrize(
+    "scenario", ["normal", "abnormal", "silent", "closed_pipes", "inherited_pipe"]
+)
+def test_journal_deadline_and_exit_modes(monkeypatch, scenario):
+    monkeypatch.setattr(journal, "SECONDS", 0.25)
+    scripts = {
+        "normal": "import os; os.write(1,b'fixture\\n'); os.write(2,b'diagnostic')",
+        "abnormal": "import os; os.write(2,b'diagnostic'); os._exit(23)",
+        "silent": "import time; time.sleep(3)",
+        "closed_pipes": "import os,time; os.close(1); os.close(2); time.sleep(3)",
+        # A direct child exits normally while an independent test-owned
+        # descriptor below keeps its stdout pipe from reaching EOF.
+        "inherited_pipe": "pass",
+    }
+    read_fd = write_fd = None
+    if scenario == "inherited_pipe":
+        read_fd, write_fd = os.pipe()
+    with subprocess.Popen(
+        [sys.executable, "-I", "-c", scripts[scenario]],
+        stdout=subprocess.PIPE if write_fd is None else write_fd,
+        stderr=subprocess.PIPE,
+    ) as child:
+        if read_fd is not None:
+            child.stdout = os.fdopen(read_fd, "rb")
+        try:
+            out, err, flags = journal.streams(child)
+        finally:
+            if write_fd is not None:
+                os.close(write_fd)
+        assert child.returncode == {
+            "normal": 0,
+            "abnormal": 23,
+            "inherited_pipe": 0,
+        }.get(scenario, -9)
+    assert out == (b"fixture\n" if scenario == "normal" else b"")
+    assert err == (b"diagnostic" if scenario in ("normal", "abnormal") else b"")
+    assert flags == (
+        0 if scenario in ("normal", "abnormal") else policy.JOURNAL_TIMEOUT
+    )
+
+
+@pytest.mark.parametrize("fault", ["kill", "reap"])
+def test_journal_lifecycle_failure_closes_pipes_without_unbounded_wait(
+    monkeypatch, fault
+):
+    from types import SimpleNamespace
+
+    with src.live.opened(os.open("/proc/self/exe", os.O_PATH)) as pin:
+        real_fstat = os.fstat
+        binary = None
+
+        def open_binary(*args, **kwargs):
+            nonlocal binary
+            binary = os.dup(pin)
+            return binary
+
+        def fstat(fd):
+            if fd == binary:
+                return SimpleNamespace(
+                    st_mode=stat.S_IFREG | 0o755, st_nlink=1, st_uid=0
+                )
+            return real_fstat(fd)
+
+        monkeypatch.setattr(journal, "_open", open_binary)
+        monkeypatch.setattr(journal.os, "fstat", fstat)
+        monkeypatch.setattr(journal, "filesystem_type", lambda _: src.FILESYSTEMS[0])
+        monkeypatch.setattr(
+            journal.ctypes, "CDLL", lambda _: SimpleNamespace(prctl=lambda *args: 0)
+        )
+
+        class Child:
+            def __init__(self):
+                self.stdout, self.stderr = (
+                    os.fdopen(os.open(os.devnull, os.O_RDONLY), "rb") for _ in range(2)
+                )
+                self.returncode = None
+                self.waits = []
+                self.signals = 0
+
+            def __enter__(self):
+                pytest.fail("unbounded Popen context manager used")
+
+            def wait(self, timeout=None):
+                assert timeout is not None
+                self.waits.append(timeout)
+                raise subprocess.TimeoutExpired("fixture", timeout)
+
+            def kill(self):
+                self.signals += 1
+                if fault == "kill":
+                    raise PermissionError(errno.EPERM, "synthetic signal failure")
+
+        child = Child()
+
+        def launch(args, **kwargs):
+            assert args == (policy.JOURNAL_PATH, *policy.JOURNAL_ARGS)
+            assert kwargs["executable"] == f"/proc/self/fd/{kwargs['pass_fds'][0]}"
+            assert kwargs["stdin"] == subprocess.DEVNULL
+            assert (
+                kwargs["env"] == {"LC_ALL": "C", "TZ": "UTC"} and kwargs["cwd"] == "/"
+            )
+            assert not kwargs.get("start_new_session") and "process_group" not in kwargs
+            return child
+
+        monkeypatch.setattr(journal.subprocess, "Popen", launch)
+        # select supports the mock /dev/null pipes and reports EOF on both.
+        monkeypatch.setattr(
+            journal.selectors, "DefaultSelector", journal.selectors.SelectSelector
+        )
+        with pytest.raises(RuntimeError, match="journal utility lifecycle failed"):
+            journal.query(pin)
+        assert child.stdout.closed and child.stderr.closed
+        assert child.signals == 1 and len(child.waits) == (1 if fault == "kill" else 2)
+        if fault == "reap":
+            assert child.waits[-1] == journal.REAP_SECONDS
+
+
+@pytest.mark.parametrize("scenario", ["cancel", "inherited"])
+def test_outer_supervisor_stops_journal_process_group(tmp_path, monkeypatch, scenario):
+    import time
+
+    from linvest.contract import Budget
+
+    ready = tmp_path / "utility-ready"
+    utility = "import os,sys,time; from pathlib import Path\n"
+    if scenario == "inherited":
+        utility += "if os.fork(): os._exit(0)\n"
+    utility += "Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(20)"
+    peer = (
+        "import subprocess,sys; from linvest import system_journal; "
+        f"child=subprocess.Popen([sys.executable,'-I','-c',{utility!r},sys.argv[1]],"
+        "stdout=subprocess.PIPE,stderr=subprocess.PIPE); "
+        "system_journal.SECONDS=0.4; out,err,flags=system_journal.streams(child); "
+        "assert child.returncode == 0 and flags == 1"
+    )
+    launched = []
+
+    def launch(inv):
+        child = subprocess.Popen(
+            [sys.executable, "-I", "-c", peer, str(ready)],
+            stdout=subprocess.PIPE,
+            start_new_session=True,
+        )
+        launched.append(child)
+        return child
+
+    handles = []
+
+    def cancelled():
+        if handles:
+            return False
+        try:
+            pid = int(ready.read_text())
+        except (FileNotFoundError, ValueError):
+            return False
+        assert os.getpgid(pid) == launched[0].pid
+        # Pin the original proc directory. Some supported Python builds lack
+        # pidfd_open, and checking a fresh path could see a reused PID.
+        handles.append(os.open(f"/proc/{pid}", os.O_DIRECTORY | os.O_CLOEXEC))
+        return scenario == "cancel"
+
+    monkeypatch.setattr(supervision, "_launch", launch)
+    assignment = supervision.Assignment(SYSTEM.collectors[-1], STAGE)
+
+    def run():
+        supervision._run(
+            assignment,
+            Budget(Limits()),
+            time.monotonic() + 4,
+            lambda reader: reader.read(1),
+            cancelled,
+        )
+
+    try:
+        if scenario == "cancel":
+            with pytest.raises(KeyboardInterrupt):
+                run()
+        else:
+            run()
+            assert launched[0].returncode == 0
+        assert launched[0].returncode is not None and len(handles) == 1
+        with pytest.raises(ChildProcessError):
+            os.waitpid(launched[0].pid, os.WNOHANG)
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            try:
+                with src.live.opened(
+                    os.open("stat", os.O_RDONLY, dir_fd=handles[0])
+                ) as status:
+                    state = os.read(status, 4096).rpartition(b")")[2].split()[0]
+            except (FileNotFoundError, ProcessLookupError):
+                break
+            if state in (b"Z", b"X"):
+                break
+            time.sleep(0.01)
+        else:
+            pytest.fail("journal group member remained active after supervisor cleanup")
+    finally:
+        for fd in handles:
+            os.close(fd)
