@@ -984,38 +984,39 @@ def test_system_work_budget_and_explicit_recovery(
         assert pub.logical_bytes > 3_900_000
         # The maximum original combines all system and volatile source frames.
         from linvest import normalize
-        from linvest.contract import DEFAULT_LIMITS, Budget
+        from linvest.contract import Budget
 
-        budget = Budget(DEFAULT_LIMITS)
-        monkeypatch.setattr(normalize, "Budget", lambda _: budget)
-        build = normalize._payload
-        framing = normalize.check_framing
+        limits = Limits(work=100_000)
+        budget = Budget(limits)
+        framing = normalize.check_canonical_values
         counts = []
 
-        def count_rows(*args):
-            body = build(*args)
-            counts.extend(
-                len(body[name]) for name in ("sources", "observations", "diagnostics")
-            )
-            return body
-
-        def frame(wire, phase):
-            nodes = framing(wire, phase)
-            counts.extend((len(wire), nodes, DEFAULT_LIMITS.work - budget.remaining))
+        def frame(document, phase):
+            nodes = framing(document, phase)
+            counts.append(nodes)
             return nodes
 
-        monkeypatch.setattr(normalize, "_payload", count_rows)
-        monkeypatch.setattr(normalize, "check_framing", frame)
-        with opened(workspace) as case, pytest.raises(Rejected, match="limit.work"):
-            normalize.normalize(case, pub.bundle_id)
-        assert counts[0] == 1188 and len(counts) == 6
-        assert counts[-1] < DEFAULT_LIMITS.work < counts[-1] + counts[-2]
-        assert not (workspace / "analyses").exists()
+        with opened(workspace) as case:
+            output = normalize.normalize(case, pub.bundle_id)
+            product = workspace / "analyses" / output.analysis_id / "normalized.json"
+            wire = product.read_bytes()
+            body = json.loads(wire)["payload"]
+            assert len(body["sources"]) == 1188
+            assert not body["observations"] and len(body["diagnostics"]) == 67
+            with monkeypatch.context() as patch:
+                patch.setattr(normalize, "Budget", lambda _: budget)
+                patch.setattr(normalize, "check_canonical_values", frame)
+                with pytest.raises(Rejected, match="limit.work"):
+                    normalize.normalize(case, pub.bundle_id, limits)
+        (nodes,) = counts
+        assert 0 < budget.remaining < nodes
+        assert list(product.parent.parent.iterdir()) == [product.parent]
+        assert product.read_bytes() == wire
         assert (
             admitted(workspace, pub).snapshot.manifest_bytes
             == verification.snapshot.manifest_bytes
         )
-        print("maximum combined normalization", *counts)
+        print("maximum combined normalization", len(wire), nodes)
     print(scenario, pub.coordinator_work_units, pub.objects, pub.logical_bytes)
 
 

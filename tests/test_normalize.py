@@ -1,5 +1,6 @@
 """Offline normalization from original fixtures through the private case interface."""
 
+import errno
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import socket
 import subprocess
 import time
 import tracemalloc
+from collections import Counter
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -22,6 +24,8 @@ from linvest.contract import (
     Budget,
     Limits,
     Rejected,
+    check_canonical_values,
+    check_framing,
     deterministic_bytes,
 )
 from linvest.normal_parsers import PARSERS, Malformed, registry
@@ -143,6 +147,74 @@ def test_retries_and_version_binding(case, monkeypatch):
     )
 
 
+def test_verified_sources_reused_per_acquisition(case, workspace, monkeypatch):
+    from linvest.reader import Snapshot
+
+    manifest = case.manifest
+    manifest["attempts"].append(
+        dict(manifest["attempts"][2], attempt_id="as2", retry_of="as")
+    )
+    manifest["artifacts"].append(
+        dict(manifest["artifacts"][2], artifact_id="s2", attempt_id="as2")
+    )
+    case.save()
+    (workspace / "bundles").mkdir(mode=0o700)
+    shutil.copytree(case.root, workspace / "bundles" / case.root.name)
+    enumerated = []
+    resolved = []
+    records = normalize.records
+    resolve = Snapshot.resolve
+
+    def track_records(snapshot, artifact):
+        enumerated.append(artifact["artifact_id"])
+        yield from records(snapshot, artifact)
+
+    def track_resolve(snapshot, artifact_id, offset, length):
+        resolved.append(artifact_id)
+        return resolve(snapshot, artifact_id, offset, length)
+
+    monkeypatch.setattr(normalize, "records", track_records)
+    monkeypatch.setattr(Snapshot, "resolve", track_resolve)
+    with opened(workspace) as fd:
+        out = normalize.normalize(fd, case.root.name)
+    wire, data = read_dataset(workspace, out)
+    assert enumerated == sorted(row["artifact_id"] for row in manifest["artifacts"])
+    assert resolved == ["s", "s2"]
+    assert [r["raw_ref"]["artifact_id"] for r in data["observations"]] == resolved
+    assert len({r["observation_id"] for r in data["observations"]}) == 2
+    doc = json.loads(wire)
+    assert check_canonical_values(doc, Budget(DEFAULT_LIMITS)) == check_framing(
+        wire, Budget(DEFAULT_LIMITS)
+    )
+
+
+@pytest.mark.parametrize(
+    "doc,limits,code",
+    [
+        ({"x": [{"y": 1}]}, Limits(depth=2), "limit.depth"),
+        ({"x": [1, 2]}, Limits(records=1), "limit.records"),
+        ({"x": 1}, Limits(nodes=2), "limit.nodes"),
+        ({"long": None}, Limits(string_chars=3), "limit.string"),
+        ({"x": "\ud800"}, DEFAULT_LIMITS, "json.unicode"),
+        ({"x": 2**63}, DEFAULT_LIMITS, "json.integer_range"),
+        ({"x": 1.0}, DEFAULT_LIMITS, "json.syntax"),
+    ],
+)
+def test_canonical_value_limits(doc, limits, code):
+    with pytest.raises(Rejected, match=code):
+        check_canonical_values(doc, Budget(limits))
+
+
+def test_canonical_value_admission_matches_wire_and_charges_shared_work():
+    doc = {"e\u0301": [-(2**63), 2**63 - 1, None, True, "\\\n\x00é🌐", {}, []]}
+    limits = Limits(depth=3, records=7, nodes=10, work=10)
+    budget = Budget(limits)
+    phase = budget.phase()
+    assert check_canonical_values(doc, phase) == 10
+    assert budget.remaining == phase.remaining == 0
+    assert check_framing(deterministic_bytes(doc), Budget(DEFAULT_LIMITS)) == 10
+
+
 def test_registry_extension(case, monkeypatch):
     parser = PARSERS["fixture.static", "1.0", "fixture-static"]
     with pytest.raises(ValueError, match="duplicate"):
@@ -207,6 +279,20 @@ def test_incomplete_and_limits(workspace):
         result["coverage"][0]["coverage"] == "unknown"
         and not result["coverage"][0]["has_artifact"]
     )
+
+
+def test_normalize_cli_limit_is_bounded_and_bound_to_payload(workspace, capfd):
+    with opened(workspace) as case:
+        pub = persistence.capture(case, STAGE)
+    command = ["normalize", "--case", str(workspace), pub.bundle_id, "--format", "json"]
+    assert cli.main([*command, "--limit-work", "131073"]) == cli.Exit.USAGE
+    assert "config.limit_value" in capfd.readouterr().err
+    assert cli.main([*command, "--limit-work", "1"]) == cli.Exit.INVALID
+    assert json.loads(capfd.readouterr().out)["diagnostic"] == "limit.work"
+    assert not (workspace / "analyses").exists()
+    assert cli.main([*command, "--limit-work", "11000"]) == cli.Exit.COMPLETE
+    output = SimpleNamespace(**json.loads(capfd.readouterr().out))
+    assert read_dataset(workspace, output)[1]["config"]["work"] == 11000
 
 
 def test_volatile_spans(workspace, fixture_worker):  # noqa: F811
@@ -287,8 +373,6 @@ def test_system_offline(workspace, synthetic_dispatch, system_tree, monkeypatch,
     check_linux_fields(snap, event)
     assert data["sensitivity"] == "restricted"
     if measure:
-        from collections import Counter
-
         print(
             "normalization",
             count,
@@ -348,6 +432,42 @@ def test_retry_publication_failure_and_retry(workspace, monkeypatch):
     assert {r["raw_ref"]["artifact_id"] for r in result["observations"]} == {"s", "s2"}
 
 
+def test_normalized_post_rename_failure_keeps_complete_visible_product(
+    workspace, monkeypatch
+):
+    from linvest import storage
+    from linvest.replay import ReplayPublicationError
+
+    rename = storage.rename_new
+
+    def move(*args):
+        rename(*args)
+        raise OSError(errno.EIO, "injected after rename")
+
+    with opened(workspace) as case:
+        pub = persistence.capture(case, STAGE)
+        originals = original_bytes(workspace, pub)
+        prior = normalize.normalize(case, pub.bundle_id)
+        before, _ = read_dataset(workspace, prior)
+        with monkeypatch.context() as patch:
+            patch.setattr(storage, "rename_new", move)
+            with pytest.raises(
+                ReplayPublicationError, match="publication.visible_sync_unconfirmed"
+            ) as caught:
+                normalize.normalize(case, pub.bundle_id)
+        visible = caught.value.result
+        assert visible.disposition == "visible_sync_unconfirmed"
+        assert {p.name for p in (workspace / "analyses").iterdir()} == {
+            prior.analysis_id,
+            visible.analysis_id,
+        }
+        retry = normalize.normalize(case, pub.bundle_id)
+    assert read_dataset(workspace, visible)[0] == before
+    assert read_dataset(workspace, prior)[0] == before
+    assert read_dataset(workspace, retry)[0] == before
+    assert original_bytes(workspace, pub) == originals
+
+
 @pytest.mark.parametrize(
     "reason,expected",
     [
@@ -385,8 +505,10 @@ def test_zero_byte_source_has_no_fabricated_support(snapshot, reason, expected):
 def test_analysis_limits(snapshot, limits, code):
     ds = normalize._Dataset(snapshot, Budget(limits))
     art = json.loads(snapshot.manifest_bytes)["artifacts"][2]
+    (record,) = normalize.records(snapshot, art)
+    parser = normalize.selected_parser(art, record, PARSERS)
     with pytest.raises(Rejected, match=code):
-        ds.consume(art)
+        ds.consume(record, parser)
 
 
 def original_bytes(workspace, pub):
@@ -406,6 +528,7 @@ def original_bytes(workspace, pub):
         ("duplicate", "normalization.observation_id"),
         ("observation_id", "normalization.observation_id"),
         ("source_ref", "normalization.source"),
+        ("source_missing", "normalization.source"),
         ("row_ref", "reference.range"),
         ("field_ref", "reference.range"),
         ("field_value", "normalization.field"),
@@ -440,6 +563,8 @@ def test_runtime_contract_blocks_publication(workspace, monkeypatch, damage, cod
                 row["observation_id"] = "0" * 64
             case "source_ref":
                 source["payload"]["offset"] += 1
+            case "source_missing":
+                result["sources"].pop()
             case "row_ref":
                 row["raw_ref"]["length"] += 1
             case "field_ref":
@@ -955,14 +1080,18 @@ def measured_normalize(case, pub, monkeypatch, limits=DEFAULT_LIMITS, *, trace=T
     with monkeypatch.context() as patch:
         patch.setattr(normalize, "Budget", lambda _: budget)
         if measure:
-            for name in ("check_framing", "validate_schema", "validate_payload"):
+            for name in (
+                "check_canonical_values",
+                "validate_schema",
+                "validate_payload",
+            ):
                 function = getattr(normalize, name)
 
                 def inspect(*args, name=name, function=function):
                     before = budget.remaining
                     try:
                         value = function(*args)
-                        if name == "check_framing":
+                        if name == "check_canonical_values":
                             costs["schema_nodes"] = value
                         return value
                     finally:
@@ -1023,18 +1152,21 @@ def test_normalization_capacity(
             with pytest.raises(Rejected, match=reason):
                 measured_normalize(case, valid, monkeypatch, limits)
 
+        later = set()
         for count, stage in ((640, "e"), (700, "f")):
             path.write_bytes(b"a:x:1:2::/:/x\n" * count)
             sized = persistence.capture_stream(case, stage * 32, profile=SYSTEM)
             print("account count", count, sized.logical_bytes)
-            if count == 640:
-                near = measured_normalize(case, sized, monkeypatch, trace=False)
-                near_wire, near_payload = read_dataset(workspace, near)
-                assert len(near_payload["observations"]) == count
-                print("near work limit output", len(near_wire))
-            else:
+            sized_out = measured_normalize(case, sized, monkeypatch, trace=False)
+            later.add(sized_out.analysis_id)
+            sized_wire, sized_payload = read_dataset(workspace, sized_out)
+            assert len(sized_payload["observations"]) == count
+            print("account output", len(sized_wire))
+            if count == 700:
                 with pytest.raises(Rejected, match="limit.work"):
-                    measured_normalize(case, sized, monkeypatch, trace=False)
+                    measured_normalize(
+                        case, sized, monkeypatch, Limits(work=75_000), trace=False
+                    )
 
         path.write_bytes(b"a:x:1:2::/:/x\n" * 2008)
         large = persistence.capture_stream(case, "d" * 32, profile=SYSTEM)
@@ -1042,13 +1174,44 @@ def test_normalization_capacity(
         with pytest.raises(Rejected, match="limit.metadata"):
             measured_normalize(case, large, monkeypatch)
 
-    assert {p.name for p in (workspace / "analyses").iterdir()} == {
-        out.analysis_id,
-        near.analysis_id,
+    assert {p.name for p in (workspace / "analyses").iterdir()} == later | {
+        out.analysis_id
     }
     assert read_dataset(workspace, out)[0] == wire
     assert original_bytes(workspace, valid) == before
     assert original_bytes(workspace, large) == large_before
+
+
+def test_high_density_normalization(workspace, system_tree, synthetic_dispatch):  # noqa: F811
+    account = b"dense:x:0001:2::/:/x"
+    auth = b"Dec  9 12:34:56"
+    (system_tree / "etc/passwd").write_bytes((account + b"\n") * 960)
+    (system_tree / "var/log/auth.log").write_bytes((auth + b" synthetic\n") * 16)
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=SYSTEM)
+        out = normalize.normalize(case, pub.bundle_id)
+    _, data = read_dataset(workspace, out)
+    snapshot = admitted(workspace, pub).snapshot
+    assert Counter(row["kind"] for row in data["observations"]) == {
+        "account.local": 960,
+        "authentication.local_time": 16,
+    }
+    expected = {
+        "name": b"dense",
+        "uid": b"0001",
+        "gid": b"2",
+        "local_month_day_time": auth,
+    }
+    for row in data["observations"]:
+        ref = row["raw_ref"]
+        assert bytes(snapshot.resolve(**ref)) in (account, auth + b" synthetic")
+        assert (
+            data["sources"][row["source_index"]]["payload"]["artifact_id"]
+            == ref["artifact_id"]
+        )
+        for name, field in row["fields"].items():
+            if field["raw_ref"] is not None:
+                assert bytes(snapshot.resolve(**field["raw_ref"])) == expected[name]
 
 
 def test_maximum_system_frames(workspace, maximum_system, monkeypatch):  # noqa: F811
@@ -1120,3 +1283,63 @@ def test_schema_validation_deadline_prevents_publication(workspace, monkeypatch)
     assert [p.name for p in (workspace / "analyses").iterdir()] == [prior.analysis_id]
     assert read_dataset(workspace, prior)[0] == previous
     assert original_bytes(workspace, pub) == original
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [
+        "verified",
+        "_sources",
+        "parse",
+        "append",
+        "_wire",
+        "validate_payload",
+        "write_all",
+    ],
+)
+def test_shared_exhaustion_preserves_outputs_and_allows_retry(
+    workspace, monkeypatch, stage
+):
+    from linvest import storage
+
+    owner = (
+        normalize._Dataset
+        if stage in ("parse", "append")
+        else storage
+        if stage == "write_all"
+        else normalize
+    )
+    phase = getattr(owner, stage)
+    reached = False
+
+    def exhaust(*args, **kwargs):
+        nonlocal reached
+        reached = True
+        if stage == "write_all":
+            # Persist a prefix in the private candidate before the next write exhausts.
+            os.write(args[0], args[1][:17])
+        budget.remaining = 0
+        return phase(*args, **kwargs)
+
+    with opened(workspace) as case:
+        pub = persistence.capture(case, STAGE)
+        original = original_bytes(workspace, pub)
+        prior = normalize.normalize(case, pub.bundle_id)
+        previous, _ = read_dataset(workspace, prior)
+        budget = Budget(DEFAULT_LIMITS)
+        with monkeypatch.context() as patch:
+            patch.setattr(normalize, "Budget", lambda _: budget)
+            patch.setattr(owner, stage, exhaust)
+            with pytest.raises(Rejected, match="limit.work"):
+                normalize.normalize(case, pub.bundle_id)
+        assert reached
+        assert [p.name for p in (workspace / "analyses").iterdir()] == [
+            prior.analysis_id
+        ]
+        retry = normalize.normalize(case, pub.bundle_id)
+    assert original_bytes(workspace, pub) == original
+    assert (
+        read_dataset(workspace, prior)[0]
+        == read_dataset(workspace, retry)[0]
+        == previous
+    )

@@ -133,3 +133,15 @@ the preapproval normalized golden. The original, analysis and checkpoint
 contracts and historical fixtures retain their approved bytes. The maintainer
 authorized these preapproval corrections. Acceptance of the implementation
 remains pending. [M10-A contract](M10A_Normalization_Foundation.md)
+
+### M10-B1 producer resource admission
+
+The maintainer approved M10-A and R1 at `61d4287` and authorized capacity
+engineering. The normalized 1.0 producer admits its own JSON values before
+canonical encoding under the existing framing limits. It reuses frozen source
+descriptors from the verified snapshot per acquisition. The installed schema
+and independent semantic checks still gate publication under one shared
+work budget and deadline. Verified source binding, canonical wire bytes,
+effective limit fields and the original and analysis contracts retain their
+approved meanings. Any later increase in parser expansion requires measured
+qualification under its intended workload. [M10-B1 measurements and policy](M10B1_Normalization_Capacity.md)

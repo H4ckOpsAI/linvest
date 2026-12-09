@@ -205,6 +205,51 @@ def check_framing(data: bytes, budget: Budget) -> int:
     return nodes
 
 
+def check_canonical_values(doc: Document, budget: Budget) -> int:
+    """Admit a producer-owned JSON tree before passing it to the canonical encoder."""
+    limits = budget.limits
+    nodes = 0
+
+    def charge(count: int) -> None:
+        nonlocal nodes
+        nodes += count
+        require(nodes <= limits.nodes, "limit.nodes")
+        budget.tick(count)
+
+    def string(value: str) -> None:
+        require(len(value) <= limits.string_chars, "limit.string")
+        if not value.isascii():
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise Rejected("json.unicode") from None
+
+    def visit(value: object, depth: int) -> None:
+        if type(value) is dict:
+            require(depth <= limits.depth, "limit.depth")
+            charge(2 * len(value))  # Count both keys and their values.
+            for key, child in value.items():
+                require(type(key) is str, "json.string")
+                string(key)
+                visit(child, depth + 1)
+        elif type(value) is list:
+            require(depth <= limits.depth, "limit.depth")
+            require(len(value) <= limits.records, "limit.records")
+            charge(len(value))
+            for child in value:
+                visit(child, depth + 1)
+        elif type(value) is str:
+            string(value)
+        elif type(value) is int:
+            require(-(_MAX_INT + 1) <= value <= _MAX_INT, "json.integer_range")
+        else:
+            require(value is None or type(value) is bool, "json.syntax")
+
+    charge(1)
+    visit(doc, 1)
+    return nodes
+
+
 def _pairs(pairs: list[tuple[str, Any]]) -> Document:
     result: Document = {}
     for name, value in pairs:

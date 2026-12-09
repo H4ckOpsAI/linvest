@@ -7,8 +7,10 @@ from hashlib import sha256
 
 from .contract import Budget, Document, Rejected, deterministic_bytes, require
 from .normal_parsers import FIELD_TYPES, Field, Parser
-from .normal_sources import Extent, SourceRecord, records
+from .normal_sources import Extent, SourceRecord
 from .reader import Snapshot
+
+SourceView = tuple[SourceRecord, Parser | None]
 
 
 class ParserContract(ValueError):
@@ -126,6 +128,7 @@ def validate_payload(
     snapshot: Snapshot,
     manifest: Document,
     parsers: Mapping[tuple[str, str, str], Parser],
+    verified_sources: tuple[SourceView, ...],
     budget: Budget,
 ) -> None:
     """Check relationships that the local normalized schema cannot express."""
@@ -144,48 +147,41 @@ def validate_payload(
         "normalization.binding",
     )
 
-    sources: list[tuple[Extent, Parser | None, str]] = []
-    rows = iter(payload["sources"])
-    for artifact in artifacts:
-        for record in records(snapshot, artifact):
-            budget.tick()
-            budget.rows(1)
-            budget.refs(1)
-            row = next(rows, None)
-            parser = selected_parser(artifact, record, parsers)
-            if row is None:
-                raise Rejected("normalization.source")
+    rows = payload["sources"]
+    require(len(rows) == len(verified_sources), "normalization.source")
+    for row, (record, parser) in zip(rows, verified_sources, strict=True):
+        budget.tick()
+        budget.rows(1)
+        budget.refs(1)
+        require(
+            row["parser_id"] == (parser.identifier if parser else None)
+            and all(row[key] == value for key, value in record.document().items()),
+            "normalization.source",
+        )
+        status = row["status"]
+        if parser is None:
             require(
-                row["parser_id"] == (parser.identifier if parser else None)
-                and all(row[key] == value for key, value in record.document().items()),
-                "normalization.source",
+                status
+                == (
+                    "unavailable"
+                    if record.source_type == "unavailable"
+                    else "unsupported"
+                ),
+                "normalization.source_status",
             )
-            status = row["status"]
-            if parser is None:
-                require(
-                    status
-                    == (
-                        "unavailable"
-                        if record.source_type == "unavailable"
-                        else "unsupported"
-                    ),
-                    "normalization.source_status",
-                )
-            elif status in ("parsed", "empty"):
-                span = record.payload
-                require(
-                    not record.reason
-                    and record.file_offset in (None, 0)
-                    and record.open_size in (None, span.length)
-                    and (
-                        span.length > 0
-                        if status == "parsed"
-                        else parser.lines and span.length == 0
-                    ),
-                    "normalization.source_status",
-                )
-            sources.append((record.payload, parser, status))
-    require(next(rows, None) is None, "normalization.source")
+        elif status in ("parsed", "empty"):
+            span = record.payload
+            require(
+                not record.reason
+                and record.file_offset in (None, 0)
+                and record.open_size in (None, span.length)
+                and (
+                    span.length > 0
+                    if status == "parsed"
+                    else parser.lines and span.length == 0
+                ),
+                "normalization.source_status",
+            )
 
     def reference(extent: Extent, parent: Extent) -> memoryview:
         budget.refs(1)
@@ -196,10 +192,11 @@ def validate_payload(
         budget.rows(1)
         index = row["source_index"]
         require(
-            type(index) is int and 0 <= index < len(sources),
+            type(index) is int and 0 <= index < len(verified_sources),
             "normalization.source_index",
         )
-        return sources[index]
+        record, parser = verified_sources[index]
+        return record.payload, parser, rows[index]["status"]
 
     identities: set[str] = set()
     observed: set[int] = set()
@@ -216,7 +213,7 @@ def validate_payload(
             line.length <= min(parser.record_bytes, budget.limits.string_chars),
             "normalization.record_size",
         )
-        reference(line, span)
+        line_bytes = reference(line, span)
         identity = observation_id(snapshot.manifest_sha256, parser, row["raw_ref"])
         require(
             identity == row["observation_id"] and identity not in identities,
@@ -226,11 +223,13 @@ def validate_payload(
         observed.add(row["source_index"])
         for name, field in row["fields"].items():
             raw_ref = field["raw_ref"]
-            raw = (
-                bytes(reference(Extent(**raw_ref), line))
-                if raw_ref is not None
-                else None
-            )
+            raw = None
+            if raw_ref is not None:
+                budget.refs(1)
+                extent = Extent(**raw_ref)
+                extent.check(line)
+                offset = extent.offset - line.offset
+                raw = bytes(line_bytes[offset : offset + extent.length])
             require(
                 _claim(parser.kind, name, field["value"], field["reason"], raw),
                 "normalization.field",
@@ -246,5 +245,8 @@ def validate_payload(
             require(span.length == 0, "normalization.diagnostic")
         else:
             reference(Extent(**row["raw_ref"]), span)
-    for index, (_, _, status) in enumerate(sources):
-        require(status != "parsed" or index in observed, "normalization.source_status")
+    for index, row in enumerate(rows):
+        require(
+            row["status"] != "parsed" or index in observed,
+            "normalization.source_status",
+        )

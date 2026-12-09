@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M01–M09 and all acquisition correction cycles are approved and merged on main at `55299a9`.** The approved baseline passed 627 cases on both CPython 3.14.10 and the CPython 3.11.15 installed wheel, with zero reported skips. The maintainer authorized M10-A only. M10-A adds deterministic offline normalization. M10-A-R1 corrects its preapproval output and source boundaries at `aa0eb0b`. [M10-A contract and measurements](docs/M10A_Normalization_Foundation.md)
+**M01–M09 and M10-A, including M10-A-R1, are approved and merged on main at `61d4287`.** The approved baseline passed 703 cases on CPython 3.14.10 and the CPython 3.11.15 installed wheel, with zero skips. The maintainer authorized M10-B1 capacity engineering from that clean revision. Its implementation and qualification are recorded below for review. [M10-A contract and measurements](docs/M10A_Normalization_Foundation.md)
 
 ## Recovery baseline and completed milestones
 
@@ -28,9 +28,10 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M10-A normalization foundation | 09 | Verified snapshot dispatch, versioned typed observations, exact reference resolution and reproducible private output. R1 correction cycle pending maintainer acceptance. | Implemented |
-| 2 · M10-B volatile parsers | 10-A | Expand process, namespace, socket and descriptor grammars. Exercise restricted views, source races and PID reuse. | Pending |
-| 2 · M10-C system and authentication parsers | 10-B | Expand account, privilege, persistence, SSH and log grammars. Qualify variants, malformed data and unresolved identities on named images for the Linux investigation engine gate. | Pending |
+| 2 · M10-B1 normalization capacity | 10-A | Qualify maximum approved inventories and dense normalization under bounded work, preserving normalized 1.0. | Implemented, pending review |
+| 2 · M10-B2 host, process and namespace parsers | 10-B1 | Prototype bounded host and process identity coverage, measure row and reference demand, and exercise restricted views, source races and PID reuse. | Pending |
+| 2 · M10-B3 socket and descriptor parsers | 10-B2 | Qualify socket record density, descriptor churn and changing namespaces using mixed maximum-inventory workloads. | Pending |
+| 2 · M10-C system and authentication parsers | 10-B3 | Expand account, privilege, persistence, SSH and log grammars. Qualify variants, malformed data and unresolved identities on named images for the Linux investigation engine gate. | Pending |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
 | 3 · M13 investigation reports | 11 | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
 | 3 · M14 qualification | Start at 05-B; gate after 13 | Golden replay, tamper and hostile-input suites, egress tests and named full VM matrix. Measure runtime, memory, disk use, coverage and baseline/seeded detection outcomes under a documented profile. | 5–8 |
@@ -462,8 +463,59 @@ had spent 110,554 units. Its 49,248-node schema precharge would require
 159,802 units. Both exceeded the unchanged 131,072-unit ceiling and
 published nothing. [Distribution and regression details](docs/M10A_Normalization_Foundation.md#distribution-and-regression-procedure)
 
+## M10-B1 implementation and qualification
+
+The normalized producer now checks structural limits directly on its JSON
+values before canonical encoding. It reuses one immutable source view per
+verified acquisition record. The installed runtime schema, independent
+semantic binding, exact field support and private no-replace publication
+remain in production. Normalized 1.0, original and analysis 1.0, acquisition
+profiles, effective limit fields and parser grammars retain their approved
+representations. [M10-B1 design, work attribution, and capacity](docs/M10B1_Normalization_Capacity.md)
+
+All eight matched candidates that reached wire construction had identical
+bytes across revisions. The 700-account and 1,188-frame cases published at
+94,685 and 113,161 work units. The 976-observation account and auth workload
+published at 127,709 units. The 2,008-account workload stopped during
+assembly when the next row projected 1,049,136 bytes against the 1 MiB
+assembly cap. Explicitly lowered limits and staged exhaustion tests exercise
+verification, source enumeration, parsing, row and reference admission,
+canonical encoding, schema, semantics and candidate writing. Before-rename
+failure preserved prior products and originals and allowed retry.
+After-rename failure retained the complete visible product with its
+existing sync-unconfirmed disposition.
+
+The source suite on CPython 3.14.10 passed **723 tests in 146.24 s** and the
+isolated CPython 3.11.15 installed-wheel suite passed **723 in 154.05 s** on
+the established private ext4 parent, both with zero skips. Collection
+preserved all 703 baseline IDs and added 20 cases. Ruff lint, formatting and
+security rules, strict mypy on 29 modules, all eight fixture checksums, the independent
+canonical analysis comparison and both offline environment checks passed.
+The offline setuptools 80.9.0 wheel build used the qualified
+no-build-isolation procedure. Reinstall and all 37 wheel member comparisons
+passed. Wheel SHA-256
+`e2ed411241829cbc16bab93955ce86d5b5cd6dd7782f31fcc9a3656ddc24a6a4`.
+
+On both interpreters, audit-hook CLI invocations denied network and process
+execution and produced the 8,451-byte normalized golden. Independent jq
+encoding confirmed the payload digest
+`7d313962d248362d46ad7e41398a96fa5ecc2336a1a1962abdc543d2078b53fb`.
+Original paths, identities, modes, sizes, file timestamps and bytes were
+preserved. A private, unprivileged installed `--live` capture admitted
+147,213 logical bytes. Source and wheel verified it against the independent
+manifest digest and normalized it to identical 213,837-byte products with
+381 sources and 65 observations.
+
+The combined inventory leaves 17,911 units, enough for about 147 additional
+short, account-shaped rows by work. Larger rows, noisy sources and concurrent
+loads still require measured qualification. Time checks remain cooperative.
+The benchmark covers the established ext4 host and recorded fixtures.
+
 ## Next actionable task
 
-Maintainer review of M10-A-R1. M10-B requires separate authorization. Start
-with bounded volatile process, namespace, descriptor and network grammars,
-and qualify their work and output capacity before expanding parser coverage.
+Maintainer review of M10-B1. With separate authorization, start M10-B2 with
+host scalars and process/namespace identity samples. Use the maximum
+combined inventory as the mixed-workload gate and target up to 108
+additional account-shaped rows for the first capacity prototype. Measure
+the actual grammar projection and re-evaluate the envelope before expanding
+socket, descriptor or authentication workloads.

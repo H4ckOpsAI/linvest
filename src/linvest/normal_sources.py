@@ -2,7 +2,7 @@
 
 import stat
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 from . import live_sources as live
 from . import system_policy as system
@@ -31,7 +31,7 @@ class Extent:
     offset: int
     length: int
 
-    def validate(self, snapshot: Snapshot, parent: "Extent") -> memoryview:
+    def check(self, parent: "Extent") -> None:
         require(
             self.artifact_id == parent.artifact_id
             and type(self.offset) is int
@@ -41,7 +41,17 @@ class Extent:
             and self.offset + self.length <= parent.offset + parent.length,
             "reference.range",
         )
+
+    def validate(self, snapshot: Snapshot, parent: "Extent") -> memoryview:
+        self.check(parent)
         return snapshot.resolve(self.artifact_id, self.offset, self.length)
+
+    def document(self) -> Document:
+        return {
+            "artifact_id": self.artifact_id,
+            "offset": self.offset,
+            "length": self.length,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,10 +70,20 @@ class SourceRecord:
     parent_metadata_offset: int | None = None
 
     def document(self) -> Document:
-        result = asdict(self)
-        if self.interval is not None:
-            result["interval"] = list(self.interval)
-        return result
+        return {
+            "selector": self.selector,
+            "name": self.name,
+            "payload": self.payload.document(),
+            "reason": self.reason,
+            "interval": list(self.interval) if self.interval is not None else None,
+            "metadata_offset": self.metadata_offset,
+            "name_bytes": self.name_bytes,
+            "file_offset": self.file_offset,
+            "open_size": self.open_size,
+            "source_type": self.source_type,
+            "selection": self.selection,
+            "parent_metadata_offset": self.parent_metadata_offset,
+        }
 
 
 def _interval(frame: Span) -> tuple[int, int, int, int]:

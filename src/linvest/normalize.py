@@ -12,7 +12,7 @@ from .contract import (
     Document,
     Limits,
     Rejected,
-    check_framing,
+    check_canonical_values,
     decode,
     deterministic_bytes,
     require,
@@ -20,6 +20,7 @@ from .contract import (
 )
 from .normal_contract import (
     ParserContract,
+    SourceView,
     checked_fields,
     coverage,
     observation_id,
@@ -57,14 +58,17 @@ class _Dataset:
 
     def append(self, rows: list[Document], row: Document) -> None:
         self.budget.rows(1)
-        self.size += len(deterministic_bytes(row))
+        size = len(deterministic_bytes(row))
+        self.budget.tick(1 + size // 4096)
+        self.size += size
         require(self.size <= self.budget.limits.metadata_bytes, "limit.metadata")
         rows.append(row)
 
     def ref(self, extent: Extent, parent: Extent) -> Document:
         self.budget.refs(1)
-        extent.validate(self.snapshot, parent)
-        return asdict(extent)
+        # The parent is a span of verified bytes, or a record within that span.
+        extent.check(parent)
+        return extent.document()
 
     def observe(
         self,
@@ -205,33 +209,28 @@ class _Dataset:
         )
         return "partial" if issues or record.reason or prefix_only else "parsed"
 
-    def consume(self, artifact: Document) -> None:
-        for record in records(self.snapshot, artifact):
-            self.budget.tick()
-            self.budget.refs(1)  # The source carries its own transport extent.
-            descriptor = selected_parser(artifact, record, PARSERS)
-            index = len(self.sources)
-            if record.source_type == "unavailable":
-                status = "unavailable"
-            elif descriptor is not None:
-                status = self.parse(record, descriptor, index)
-            else:
-                status = "unsupported"
-            self.append(
-                self.sources,
-                {
-                    **record.document(),
-                    "parser_id": descriptor.identifier if descriptor else None,
-                    "status": status,
-                },
-            )
+    def consume(self, record: SourceRecord, descriptor: Parser | None) -> None:
+        self.budget.refs(1)  # The source carries its own transport extent.
+        index = len(self.sources)
+        if record.source_type == "unavailable":
+            status = "unavailable"
+        elif descriptor is not None:
+            status = self.parse(record, descriptor, index)
+        else:
+            status = "unsupported"
+        self.append(
+            self.sources,
+            {
+                **record.document(),
+                "parser_id": descriptor.identifier if descriptor else None,
+                "status": status,
+            },
+        )
 
 
-def _payload(
-    snapshot: Snapshot, budget: Budget, manifest: Document | None = None
-) -> Document:
-    if manifest is None:
-        manifest = decode(snapshot.manifest_bytes, budget.phase())
+def _sources(
+    snapshot: Snapshot, manifest: Document, budget: Budget
+) -> tuple[SourceView, ...]:
     context = manifest["context"]
     reference = snapshot.mode != "live"
     if reference:
@@ -243,7 +242,7 @@ def _payload(
             and manifest["plan"] == oracle["plan"],
             "unsupported.normalization_profile",
         )
-    engine = _Dataset(snapshot, budget.phase())
+    sources = []
     artifacts = sorted(manifest["artifacts"], key=lambda a: a["artifact_id"])
     attempts = {row["attempt_id"]: row for row in manifest["attempts"]}
     for artifact in artifacts:
@@ -257,7 +256,27 @@ def _payload(
                 artifact["method"] == "synthetic" and artifact["source"] in allowed,
                 "unsupported.normalization_profile",
             )
-        engine.consume(artifact)
+        for record in records(snapshot, artifact):
+            budget.tick()
+            budget.rows(1)
+            sources.append((record, selected_parser(artifact, record, PARSERS)))
+    return tuple(sources)
+
+
+def _payload(
+    snapshot: Snapshot,
+    budget: Budget,
+    manifest: Document | None = None,
+    sources: tuple[SourceView, ...] | None = None,
+) -> Document:
+    if manifest is None:
+        manifest = decode(snapshot.manifest_bytes, budget.phase())
+    if sources is None:
+        sources = _sources(snapshot, manifest, budget.phase())
+    engine = _Dataset(snapshot, budget.phase())
+    for record, descriptor in sources:
+        engine.consume(record, descriptor)
+    artifacts = sorted(manifest["artifacts"], key=lambda a: a["artifact_id"])
     return {
         "format": "linvest.normalized",
         "version": "1.0",
@@ -270,7 +289,7 @@ def _payload(
         "bundle_id": snapshot.bundle_id,
         "capture_state": manifest["state"],
         "capture_reasons": manifest["reasons"],
-        "context": context,
+        "context": manifest["context"],
         "config": asdict(budget.limits),
         "parsers": parser_descriptors(PARSERS),
         "coverage": coverage(snapshot, artifacts),
@@ -292,30 +311,18 @@ def normalize(
     with storage.folder(case, "bundles") as bundles:
         snapshot = verified(bundles, bundle, budget, expected_manifest_sha256)
     manifest = decode(snapshot.manifest_bytes, budget.phase())
-    payload = _payload(snapshot, budget, deepcopy(manifest))
-    try:
-        encoded = deterministic_bytes(payload)
-    except (TypeError, ValueError, RecursionError):
-        raise Rejected("normalization.encoding") from None
-    digest = sha256(encoded).hexdigest()
-    # Embed the exact canonical bytes that were hashed, omitting the payload LF.
-    wire = b"".join(
-        (
-            b'{"payload":',
-            memoryview(encoded)[:-1],
-            b',"payload_sha256":"',
-            digest.encode("ascii"),
-            b'"}\n',
-        )
-    )
-    del encoded
-    nodes = check_framing(wire, budget.phase())
+    sources = _sources(snapshot, manifest, budget.phase())
+    payload = _payload(snapshot, budget, deepcopy(manifest), sources)
+    document = {"payload": payload, "payload_sha256": "0" * 64}
+    nodes = check_canonical_values(document, budget.phase())
+    wire, digest = _wire(payload, budget)
+    document["payload_sha256"] = digest
+    # Reserve the schema traversal only when the shared budget can fund it.
+    require(nodes <= budget.remaining, "limit.work")
+    budget.tick(nodes)
     validation = budget.phase()
-    validation.tick(nodes)
-    validate_schema(
-        {"payload": payload, "payload_sha256": digest}, "normalized", validation
-    )
-    validate_payload(payload, snapshot, manifest, PARSERS, validation)
+    validate_schema(document, "normalized", validation)
+    validate_payload(payload, snapshot, manifest, PARSERS, sources, validation)
     result = Replay(
         "normalized-" + storage.token(),
         snapshot.manifest_sha256,
@@ -323,3 +330,24 @@ def normalize(
         payload["capture_state"],
     )
     return publish(case, result, "normalized.json", wire, budget)
+
+
+def _wire(payload: Document, budget: Budget) -> tuple[bytes, str]:
+    budget.tick()
+    try:
+        encoded = deterministic_bytes(payload)
+    except (TypeError, ValueError, RecursionError):
+        raise Rejected("normalization.encoding") from None
+    digest = sha256(encoded).hexdigest()
+    # Embed the exact canonical bytes that were hashed, omitting the payload LF.
+    parts = (
+        b'{"payload":',
+        memoryview(encoded)[:-1],
+        b',"payload_sha256":"',
+        digest.encode("ascii"),
+        b'"}\n',
+    )
+    size = sum(map(len, parts))
+    require(size <= budget.limits.metadata_bytes, "limit.metadata")
+    budget.tick(1 + size // 4096)
+    return b"".join(parts), digest
