@@ -1,5 +1,6 @@
 """Private installed acquisition worker entry point. stdout is a framed pipe."""
 
+import errno
 import json
 import os
 import re
@@ -91,12 +92,13 @@ def live(slot: str, attempt: str) -> int:
     )
     for scope in src.SCOPES[slot]:
         issues: set[str] = set()
+        emitted = False
         try:
             with src.worker_view() as (root, own, fds):
                 for batch, rows in enumerate(src.batches(slot, scope, root, own, fds)):
                     primary = rows[-1 if slot == "live-net" else 0].value
                     if slot != "live-host" and unobserved(primary.data, primary.reason):
-                        issues.add(primary.reason)
+                        issues.update(r.value.reason for r in rows if r.value.reason)
                         break
                     data = encode(rows)
                     claim = source_claim(scope, batch, data)
@@ -105,13 +107,29 @@ def live(slot: str, attempt: str) -> int:
                     for offset in range(0, len(data), 16384):
                         frame(b"D", data[offset : offset + 16384])
                     frame(b"E", b"")
-        except (OSError, src.SourceError) as exc:
-            issues.add(src.cause(exc))
-        except Rejected as exc:
-            if exc.diagnostic.code != "filesystem.unsupported":
-                metadata(b"T", {"status": "failed", "reason": "read_error"})
+                    emitted = True
+                    del (
+                        data,
+                        rows,
+                    )  # Release the preceding envelope before building the next.
+        except (OSError, src.SourceError, Rejected) as exc:
+            if isinstance(exc, Rejected):
+                if exc.diagnostic.code != "filesystem.unsupported":
+                    raise
+                reason = "unsupported_source"
+            elif isinstance(exc, OSError) and exc.errno in (
+                errno.ENOMEM,
+                errno.EMFILE,
+                errno.ENFILE,
+                errno.EAGAIN,
+            ):
+                reason = "resource_limit"
+            else:
+                reason = src.cause(exc)
+            if emitted or reason in ("byte_limit", "record_limit", "resource_limit"):
+                metadata(b"T", {"status": "failed", "reason": reason})
                 return 0
-            issues.add("unsupported_source")
+            issues.add(reason)
         metadata(b"S", {"scope": scope, "reasons": sorted(issues)})
     metadata(b"T", {"status": "success"})
     return 0

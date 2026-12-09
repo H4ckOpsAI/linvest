@@ -26,7 +26,7 @@ from .contract import (
     structure,
 )
 from .filesystem import read_regular
-from .live_profile import LIVE, host_context, scope_for
+from .live_profile import LIVE, host_context, payload_claims
 from .live_sources import utc
 from .original import validate_manifest
 from .reader import Snapshot, _verify_bundle
@@ -232,6 +232,7 @@ class Transaction:
         self.remaining_entries = budget.limits.directory_entries
         self.transfer_open = False
         self.pending_peak = 0
+        self.process_enumeration: bytes | None = None
         self.started = 0.0
         self.checkpoint_failed = False
         self.staged_temporary: set[str] = set()
@@ -456,6 +457,7 @@ class Transaction:
         digest = hashlib.sha256()
         self.transfer_open = True
         payload = bytearray()
+        enumeration = self.process_enumeration
         with storage.new_file(self.tmp, temp) as fd:
             try:
                 for data in chunks:
@@ -478,7 +480,7 @@ class Transaction:
                 if profile is LIVE:
                     self.budget.tick(metadata["records"])
                     try:
-                        LIVE.check_payload(metadata, payload)
+                        enumeration = LIVE.check_payload(metadata, payload, enumeration)
                     except Rejected:
                         raise supervision.WorkerFailure("malformed_input") from None
                 self._stream_deadline()
@@ -518,6 +520,7 @@ class Transaction:
             artifacts=[*artifacts, descriptor],
         )
         self.commit(Checkpoint(manifest, state.limits, state.active))
+        self.process_enumeration = enumeration
         self.transfer_open = False
 
     def finish(self, row: Document, *, supervised: bool = False) -> None:
@@ -608,14 +611,12 @@ class Transaction:
     def closure(self, *, historical: bool = False) -> dict[str, int]:
         manifest = self.state.manifest
         sizes = {a["sha256"]: a["length"] for a in manifest["artifacts"]}
-        claims: dict[str, list[Document]] = {}
-        if historical and self.state.profile is LIVE:
-            attempts = {r["attempt_id"]: r for r in manifest["attempts"]}
-            for a in manifest["artifacts"]:
-                # Installed policy validation already bound this locator and index.
-                scope = scope_for(attempts[a["attempt_id"]], a["scope_id"])
-                batch = int(a["source"].rsplit("/", 1)[1])
-                claims.setdefault(a["sha256"], []).append(scope["observed"][batch])
+        claims = (
+            payload_claims(manifest)
+            if historical and self.state.profile is LIVE
+            else {}
+        )
+        enumeration = None
         for key, size in sizes.items():
             self.budget.tick()
             if key in claims:
@@ -623,7 +624,7 @@ class Transaction:
                 self.check_object(key, size, data.extend)
                 for claim in claims[key]:
                     self.budget.tick(claim["records"])
-                    LIVE.check_payload(claim, data)
+                    enumeration = LIVE.check_payload(claim, data, enumeration)
             else:
                 self.check_object(key, size)
         return sizes

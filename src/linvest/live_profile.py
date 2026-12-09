@@ -10,10 +10,11 @@ from datetime import datetime
 
 from . import live_sources as src
 from . import profiles, registry, storage
-from .contract import Document, Limits, Rejected, deterministic_bytes, require
-from .live_framing import BOOT, HOST, MAX_RECORDS, source_claim
+from .contract import Budget, Document, Limits, Rejected, deterministic_bytes, require
+from .live_framing import BOOT, HOST, MAX_RECORDS, source_claim, spans
 
 SCOPED = "The worker closed this selector with source limitations."
+SOURCE_STOPS = (*src.ACCESS_FAILURES, "byte_limit", "record_limit", "resource_limit")
 LIMITATIONS = [
     "Host token is case-local. Machine identity and clock synchronization are unknown.",
     "Procfs and namespaces describe the invoking view. Visibility and kernel truthfulness are unverified.",
@@ -295,9 +296,19 @@ class LiveProfile(profiles.StreamProfile):
         scope.update(coverage="partial", observed=[*seen, dict(metadata)])
         return desc, change_scope(row, scope), metadata["length"]
 
-    def check_payload(self, claim: Document, data: bytearray) -> None:
+    def check_payload(
+        self, claim: Document, data: bytes | bytearray, enumeration: bytes | None = None
+    ) -> bytes | None:
         actual = source_claim(claim["scope"], claim["batch"], data)
         require(deterministic_bytes(actual) == deterministic_bytes(claim), "live.claim")
+        if claim["scope"] == "visible":
+            first = next(spans(data))
+            current = hashlib.sha256(
+                memoryview(data)[: first.offset + len(first.data)]
+            ).digest()
+            require(enumeration is None or enumeration == current, "live.enumeration")
+            return current
+        return enumeration
 
     def observation(self, row: Document, claim: Document) -> Document:
         require(
@@ -314,7 +325,13 @@ class LiveProfile(profiles.StreamProfile):
                 "live.coverage",
             )
         else:
-            require(bool(reasons), "live.coverage")
+            require(
+                bool(reasons)
+                and all(
+                    r in (*src.ACCESS_FAILURES, "malformed_input") for r in reasons
+                ),
+                "live.coverage",
+            )
         scope.update(
             coverage=("partial" if reasons else "complete") if seen else "unavailable",
             limitations=[SCOPED] if reasons else [],
@@ -323,8 +340,12 @@ class LiveProfile(profiles.StreamProfile):
         return change_scope(row, scope)
 
     def terminal(self, row: Document, claim: Document) -> Document:
-        if claim == {"status": "failed", "reason": "read_error"}:
-            return self.failure(row, "read_error")
+        if (
+            claim.keys() == {"status", "reason"}
+            and claim["status"] == "failed"
+            and claim["reason"] in SOURCE_STOPS
+        ):
+            return self.failure(row, claim["reason"])
         require(
             claim == {"status": "success"} and all(finished(s) for s in row["scopes"]),
             "live.terminal",
@@ -420,6 +441,7 @@ class LiveProfile(profiles.StreamProfile):
             require(
                 len(records) <= bounds["attempt_artifacts"]
                 and len(records) + 1 + len(row["scopes"]) <= bounds["attempt_records"]
+                and all(a["length"] <= bounds["artifact_bytes"] for a in records)
                 and sum(a["length"] for a in records) <= bounds["attempt_bytes"],
                 "live.limit",
             )
@@ -470,7 +492,7 @@ class LiveProfile(profiles.StreamProfile):
                 else:
                     require(
                         len(row["reasons"]) == 1
-                        and row["reasons"][0] in (*profiles.FAILURES, "read_error"),
+                        and row["reasons"][0] in (*profiles.FAILURES, *SOURCE_STOPS),
                         "live.failure",
                     )
                     progress = self.failure(progress, row["reasons"][0])
@@ -485,7 +507,9 @@ class LiveProfile(profiles.StreamProfile):
                 for scope in row["scopes"]
                 for c in scope["observed"]
             )
-            <= ceiling(limits)["source_records"],
+            <= expected["context"]["limits"]["source_records"]
+            and sum(a["length"] for a in doc["artifacts"])
+            <= expected["context"]["limits"]["run_bytes"],
             "live.limit",
         )
         require(
@@ -494,3 +518,39 @@ class LiveProfile(profiles.StreamProfile):
 
 
 LIVE = LiveProfile("linux-volatile", "1.0", 2, COLLECTORS, method="kernel_interface")
+
+
+def validate_public(doc: Document, budget: Budget) -> None:
+    """Reconstruct published state using the acquisition ceilings it records."""
+    ctx = doc["context"]
+    require(
+        (ctx["profile_id"], ctx["profile_version"]) == (LIVE.identifier, LIVE.version),
+        "unsupported.live_profile",
+    )
+    stage = doc["bundle_id"].removeprefix("bundle-")
+    require(re.fullmatch("[0-9a-f]{32}", stage) is not None, "live.binding")
+    bounds = ctx["limits"]
+    try:
+        limits = Limits(
+            artifact_bytes=bounds["artifact_bytes"],
+            logical_bytes=bounds["run_bytes"],
+            records=bounds["source_records"],
+            work=bounds["attempt_work"],
+            seconds=bounds["attempt_duration_ns"] // 10**9,
+        )
+    except (KeyError, ValueError):
+        raise Rejected("live.limit") from None
+    budget.tick(1 + sum(len(doc[key]) for key in ("plan", "attempts", "artifacts")))
+    LIVE.validate(doc, None, stage, limits)
+    budget.tick(0)
+
+
+def payload_claims(manifest: Document) -> dict[str, list[Document]]:
+    """Index only after installed policy validation bound each locator and batch."""
+    claims: dict[str, list[Document]] = {}
+    attempts = {r["attempt_id"]: r for r in manifest["attempts"]}
+    for artifact in manifest["artifacts"]:
+        scope = scope_for(attempts[artifact["attempt_id"]], artifact["scope_id"])
+        batch = int(artifact["source"].rsplit("/", 1)[1])
+        claims.setdefault(artifact["sha256"], []).append(scope["observed"][batch])
+    return claims

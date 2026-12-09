@@ -7,7 +7,7 @@ import os
 import socket
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import replace
 
 import pytest
@@ -273,7 +273,7 @@ def test_invalid_framing_rejected(damage):
     elif damage == "enum":
         data = framing.encode([replace(row, value=src.Value(b"1\n1"))])
     elif damage == "record_bound":
-        data = framing.encode([row] * (framing.MAX_RECORDS + 1))
+        data = src.MAGIC + row.encode() * (framing.MAX_RECORDS + 1)
     else:
         data += b"x"
     with pytest.raises(Rejected):
@@ -395,6 +395,7 @@ def test_public_capture_verify_exact_reference_and_analysis(
             fd, bundle.name, expected_manifest_sha256=report["manifest_sha256"]
         )
         assert result.snapshot and result.authenticity_reference == "matched"
+        assert result.profile_consistency == "verified"
         for a in doc["artifacts"]:
             raw = bytes(result.snapshot.resolve(a["artifact_id"], 0, a["length"]))
             for rec in framing.spans(raw):
@@ -571,6 +572,25 @@ def test_scope_order_and_unavailable_table():
         framing.source_claim("tcp", 0, framing.encode(rows))
 
 
+def test_unavailable_table_retains_namespace_failure(tree, monkeypatch):
+    def denied(*args):
+        raise PermissionError(errno.EACCES, "namespace link denied")
+
+    (tree / "42/net/tcp").unlink()
+    monkeypatch.setattr(src, "namespace", denied)
+    monkeypatch.setattr(src, "worker_view", lambda: handles(tree))
+    messages = []
+    monkeypatch.setattr(
+        worker, "metadata", lambda tag, doc: messages.append((tag, doc))
+    )
+    monkeypatch.setattr(worker, "frame", lambda *args: None)
+    assert worker.live("live-net", "a" * 32) == 0
+    assert messages[1] == (
+        b"S",
+        {"scope": "tcp", "reasons": ["permission_denied", "source_absent"]},
+    )
+
+
 def test_wrong_digest_of_enumeration_rejected(tree):
     data = process_bytes(tree)
     meta = framing.source_claim("visible", 0, data)
@@ -735,3 +755,458 @@ def test_host_context_changes_only_at_authorized_checkpoint(
             and ctx["ended_utc"] is ctx["duration_ns"] is None
         )
         assert not list((stage(workspace) / "tmp").iterdir())
+
+
+def largest_process(pid):
+    fds = [str(2_000_000_000 + i) for i in range(src.FD_LIMIT)]
+    identity = STAT.replace(b"42", pid.encode(), 1).ljust(src.SMALL)
+    values = [
+        ("stat.before", src.Value(identity)),
+        *(
+            ("ns." + kind, src.Value(b"!" * src.NS_BYTES, "malformed_input"))
+            for kind in ("pid", "net", "mnt")
+        ),
+        ("comm", src.Value(b"x" * src.COMM_BYTES)),
+        ("status", src.Value(b"x" * src.SMALL)),
+        ("exe", src.Value(b"/" * src.LINK_BYTES)),
+        ("fd.entries", src.Value("\n".join(fds).encode())),
+        *(
+            ("fd." + fd, src.Value(b"socket:".ljust(src.LINK_BYTES), "malformed_input"))
+            for fd in fds
+        ),
+        ("net.after", src.Value(b"!" * src.NS_BYTES, "malformed_input")),
+        ("exe.after", src.Value(b"/" * src.LINK_BYTES)),
+        ("stat.after", src.Value(identity)),
+    ]
+    return [src.sample(pid + "/" + name, lambda v=v: v) for name, v in values]
+
+
+@pytest.mark.parametrize("over", [0, 1])
+def test_process_batch_exact_capacity(tree, monkeypatch, over):
+    pids = [str(1_000_000_000 + i) for i in range(src.PID_LIMIT)]
+    selected = src.Value("\n".join(pids).encode())
+    enum = src.sample("pid.entries", lambda: selected)
+    rows = [largest_process(pid) for pid in pids[: src.BATCH_PIDS]]
+    flat = [enum, *(row for block in rows for row in block)]
+    maximum = len(src.MAGIC) + sum(r.encoded_size for r in flat)
+    assert len(flat) == framing.MAX_RECORDS == 217
+    assert maximum == len(src.MAGIC) + sum(len(r.encode()) for r in flat)
+    assert maximum == 804_817 > src.MAX_BATCH
+    with pytest.raises(src.SourceError) as rejected:
+        framing.encode(flat)
+    assert rejected.value.reason == "byte_limit"
+    with pytest.raises(Rejected, match="live.envelope"):
+        list(framing.spans(src.MAGIC + b"".join(r.encode() for r in flat)))
+
+    remaining = maximum - src.MAX_BATCH - over
+    observed = []
+    for block in rows:
+        for i, row in enumerate(block):
+            if "/fd." in row.name and not row.name.endswith("entries"):
+                amount = min(remaining, len(row.value.data) - len(b"socket:"))
+                block[i] = replace(
+                    row,
+                    value=replace(
+                        row.value,
+                        data=row.value.data[:-amount] if amount else row.value.data,
+                    ),
+                )
+                remaining -= amount
+    assert remaining == 0
+
+    def process(root, pid, fds):
+        observed.append(pid)
+        return [
+            replace(
+                r, mono=10 + i + 27 * len(observed), until=10 + i + 27 * len(observed)
+            )
+            for i, r in enumerate(rows[pids.index(pid)])
+        ]
+
+    def sample(name, fn, **kwargs):
+        return replace(enum, mono=1, until=2)
+
+    monkeypatch.setattr(src, "sample", sample)
+    monkeypatch.setattr(src, "process", process)
+    with handles(tree) as (root, own, fds):
+        stream = src.batches("live-process", "visible", root, own, fds)
+        if over:
+            with pytest.raises(src.SourceError) as rejected:
+                next(stream)
+            assert rejected.value.reason == "byte_limit"
+        else:
+            data = framing.encode(next(stream))
+            assert len(data) == src.MAX_BATCH
+            claim = framing.source_claim("visible", 0, data)
+            assert claim["selected"] == 8 and claim["records"] == 217
+            assert claim["issues"] == ["malformed_input"]
+        stream.close()
+    assert observed == pids[:8]
+
+
+@pytest.mark.parametrize(
+    "identity", ["stable", "changed_between_workers", "unavailable"]
+)
+def test_network_selector_uses_its_own_pinned_view(tree, identity):
+    with handles(tree) as (proc, own, fds):
+        host = framing.source_claim(
+            "context", 0, framing.encode(src.host(proc, own, fds))
+        )
+        link = tree / "42/ns/net"
+        if identity != "stable":
+            link.unlink()
+            if identity == "changed_between_workers":
+                link.symlink_to("net:[99]")
+        rows = src.network(own, "tcp", fds)
+    assert host["host_view"]["net_ns"] == "11"
+    assert rows[0].until <= rows[1].mono
+    assert rows[1].value.data == TABLE
+    data = framing.encode(rows)
+    claim = framing.source_claim("tcp", 0, data)
+    row = LIVE.begin(
+        {"slot_id": "live-net", "requested": [{"scope_id": "tcp"}]}, "e" * 32
+    )
+    _, row, _ = LIVE.admission(row, claim)
+    scope = LIVE.observation(row, {"scope": "tcp", "reasons": claim["issues"]})[
+        "scopes"
+    ][0]
+    if identity == "unavailable":
+        assert rows[0].value == src.Value(reason="source_absent")
+        assert scope["coverage"] == "partial" and scope["reasons"] == ["source_absent"]
+    else:
+        assert rows[0].value.data == (
+            b"net:[11]" if identity == "stable" else b"net:[99]"
+        )
+        assert scope["coverage"] == "complete"
+
+
+@pytest.mark.parametrize(
+    "key,value,diagnostic",
+    [
+        ("comm", src.Value(b"x" * 257), "live.length"),
+        ("comm", src.Value(b"prefix", "byte_limit"), "live.reason"),
+        ("fd.7", src.Value(b"/private", "malformed_input"), "live.descriptor"),
+        ("fd.7", src.Value(b"socket:[9001]", "permission_denied"), "live.reason"),
+        ("ns.net", src.Value(b"?" * 50, "malformed_input"), "live.length"),
+        ("stat.after", src.Value(STAT, "source_changed"), "live.identity"),
+        ("pid.entries", src.Value(b"42", "malformed_input"), "live.enumeration"),
+    ],
+)
+def test_invalid_source_metadata_is_rejected(tree, key, value, diagnostic):
+    with handles(tree) as (proc, _, fds):
+        rows = [
+            src.sample("pid.entries", lambda: src.Value(b"42")),
+            *src.process(proc, "42", fds),
+        ]
+    name = key if key == "pid.entries" else "42/" + key
+    changed = [replace(r, value=value) if r.name == name else r for r in rows]
+    with pytest.raises(Rejected, match=diagnostic):
+        framing.source_claim("visible", 0, framing.encode(changed))
+
+
+@pytest.mark.parametrize(
+    "key,value,reason",
+    [
+        ("comm", src.Value(), "field_unknown"),
+        ("comm", src.Value(b"prefix\0\xff", "read_error"), "read_error"),
+        ("fd.7", src.Value(b"socket:[18446744073709551616]"), "malformed_input"),
+        ("net.after", src.Value(b"net:[4294967296]"), "field_unknown"),
+        (
+            "stat.before",
+            src.Value(STAT.replace(b" S 0", b" S z", 1)),
+            "malformed_input",
+        ),
+    ],
+)
+def test_original_bytes_and_derived_source_limitations(tree, key, value, reason):
+    with handles(tree) as (proc, _, fds):
+        rows = [
+            src.sample("pid.entries", lambda: src.Value(b"42")),
+            *src.process(proc, "42", fds),
+        ]
+    changed = [replace(r, value=value) if r.name == "42/" + key else r for r in rows]
+    data = framing.encode(changed)
+    claim = framing.source_claim("visible", 0, data)
+    row = LIVE.begin(
+        {"slot_id": "live-process", "requested": [{"scope_id": "visible"}]}, "f" * 32
+    )
+    _, row, _ = LIVE.admission(row, claim)
+    with pytest.raises(Rejected, match="live.coverage"):
+        LIVE.observation(row, {"scope": "visible", "reasons": []})
+    assert reason in claim["issues"]
+    source = next(r for r in framing.spans(data) if r.name == "42/" + key)
+    assert source.data == value.data and source.reason == value.reason
+
+
+def test_wall_clock_can_reverse_but_monotonic_intervals_cannot_overlap(tree):
+    with handles(tree) as (_, own, fds):
+        ns, table = src.network(own, "tcp", fds)
+    first = replace(ns, start=5, end=4, mono=1, until=2)
+    second = replace(table, start=3, end=2, mono=2, until=3)
+    claim = framing.source_claim("tcp", 0, framing.encode([first, second]))
+    assert claim["started_utc"] == src.utc(5) and claim["ended_utc"] == src.utc(2)
+    with pytest.raises(Rejected, match="live.clock"):
+        framing.source_claim("tcp", 0, framing.encode([first, replace(second, mono=1)]))
+
+
+@pytest.mark.parametrize(
+    "fault", ["source", "aggregate", "first_aggregate", "resource"]
+)
+def test_worker_reports_source_stop_with_exact_process_extent(
+    workspace, fixture_worker, monkeypatch, fault
+):
+    for i in range(50, 66 if fault == "aggregate" else 58):
+        (fixture_worker / str(i)).mkdir()
+    if fault in ("aggregate", "first_aggregate"):
+        with opened(fixture_worker) as root:
+            selected = (
+                src.names(root, src.PID_LIMIT, pid=True).data.decode().splitlines()
+            )
+        original = src.process
+        heavy = selected[8:16] if fault == "aggregate" else selected[:8]
+
+        def process(root, pid, fds):
+            return largest_process(pid) if pid in heavy else original(root, pid, fds)
+
+        monkeypatch.setattr(src, "process", process)
+    normal_batches = src.batches
+    sent = []
+
+    def batches(slot, scope, root, own, fds):
+        stream = normal_batches(slot, scope, root, own, fds)
+        if scope != "visible":
+            yield from stream
+            return
+        with closing(stream):
+            rows = next(stream)
+            sent.append(framing.encode(rows))
+            yield rows
+            if fault == "source":
+                raise PermissionError(errno.EACCES, "injected between batches")
+            if fault == "resource":
+                raise OSError(errno.EMFILE, "injected between batches")
+            yield from stream
+
+    monkeypatch.setattr(src, "batches", batches)
+    reason = {
+        "source": "permission_denied",
+        "aggregate": "byte_limit",
+        "first_aggregate": "byte_limit",
+        "resource": "resource_limit",
+    }[fault]
+    with opened(workspace) as fd:
+        pub = p.capture_stream(fd, STAGE, profile=LIVE)
+        result = admitted(workspace, pub)
+        assert p.recover(fd, STAGE).disposition == "existing_synced"
+    doc = json.loads(result.snapshot.manifest_bytes)
+    row = doc["attempts"][1]
+    assert row["status"] == "failed" and row["reasons"] == [reason]
+    assert doc["attempts"][2]["status"] == "success"
+    (scope,) = row["scopes"]
+    artifacts = [a for a in doc["artifacts"] if a["scope_id"] == "visible"]
+    if fault == "first_aggregate":
+        assert scope["coverage"] == "unknown" and scope["reasons"] == [reason]
+        assert scope["observed"] == sent == artifacts == []
+        return
+    assert scope["coverage"] == "partial" and reason in scope["reasons"]
+    assert [c["selected"] for c in scope["observed"]] == [8]
+    assert scope["observed"][0]["enumerated"] == (18 if fault == "aggregate" else 10)
+    (artifact,) = artifacts
+    assert (
+        bytes(result.snapshot.resolve(artifact["artifact_id"], 0, artifact["length"]))
+        == sent[0]
+    )
+
+
+@pytest.mark.parametrize("fault", ["timeout", "cancel", "malformed", "resource"])
+def test_supervised_peer_stops_between_process_batches(
+    workspace, tree, monkeypatch, fault
+):
+    for i in range(50, 58):
+        (tree / str(i)).mkdir()
+    with handles(tree) as (root, own, fds):
+        data = framing.encode(
+            next(src.batches("live-process", "visible", root, own, fds))
+        )
+    claim = framing.source_claim("visible", 0, data)
+    frames = workspace / "peer-frames"
+    frames.write_bytes(data)
+    admitted_batch = False
+    command = """
+import json, sys, time
+from linvest import worker
+with open(sys.argv[2], 'rb') as source:
+    data = source.read()
+worker.metadata(b'H', json.loads(sys.argv[3]))
+worker.metadata(b'A', json.loads(sys.argv[4]))
+for start in range(0, len(data), 16384):
+    worker.frame(b'D', data[start:start+16384])
+worker.frame(b'E', b'')
+if sys.argv[1] == 'malformed':
+    worker.metadata(b'S', {'scope':'visible', 'reasons':json.loads(sys.argv[4])['issues']})
+elif sys.argv[1] == 'resource':
+    worker.frame(b'F', b'')
+else:
+    time.sleep(8)
+"""
+
+    def launch(inv):
+        assert inv.collector.slot == "live-process"
+        header = {
+            "protocol": "linvest/2",
+            "profile": LIVE.identifier,
+            "profile_version": LIVE.version,
+            "collector": inv.collector.identifier,
+            "version": inv.collector.version,
+            "attempt": inv.attempt,
+        }
+        return subprocess.Popen(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                command,
+                fault,
+                str(frames),
+                json.dumps(header),
+                json.dumps(claim),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            start_new_session=True,
+        )
+
+    original = p.Transaction.admit_stream
+
+    def tracked(tx, meta, chunks):
+        nonlocal admitted_batch
+        original(tx, meta, chunks)
+        admitted_batch = True
+
+    monkeypatch.setattr(supervision, "_launch", launch)
+    monkeypatch.setattr(p.Transaction, "admit_stream", tracked)
+    reason = {
+        "timeout": "time_limit",
+        "cancel": "interrupted",
+        "malformed": "malformed_input",
+        "resource": "resource_limit",
+    }[fault]
+    with opened(workspace) as fd:
+        with p.transaction(fd, STAGE, create=True, profile=LIVE) as tx:
+            host = tx.start("live-host")
+            tx.observe_scope({"scope": "context", "reasons": ["source_absent"]})
+            tx.commit_attempt(
+                dict(
+                    LIVE.terminal(
+                        tx.state.manifest["attempts"][0], {"status": "success"}
+                    ),
+                    ended_utc=src.utc(src.time.time_ns()),
+                    duration_ns=0,
+                ),
+                active=None,
+            )
+            aid = tx.start("live-process")
+            assert aid != host
+            error = (
+                KeyboardInterrupt if fault == "cancel" else supervision.WorkerFailure
+            )
+            with pytest.raises(error, match=None if fault == "cancel" else reason):
+                supervision.supervise_stream(
+                    supervision.Assignment(LIVE.collectors[1], aid),
+                    tx.budget,
+                    tx.started + (1 if fault == "timeout" else 5),
+                    tx.admit_stream,
+                    tx.observe_scope,
+                    lambda: fault == "cancel" and admitted_batch,
+                    frame_bytes=16384,
+                    profile_id=LIVE.identifier,
+                    profile_version=LIVE.version,
+                )
+            assert admitted_batch
+            if fault != "cancel":
+                stopped = LIVE.failure(tx.state.manifest["attempts"][-1], reason)
+                tx.commit_attempt(
+                    dict(stopped, ended_utc=src.utc(src.time.time_ns()), duration_ns=0),
+                    active=None,
+                )
+        pub = p.recover(fd, STAGE)
+    result = admitted(workspace, pub)
+    doc = json.loads(result.snapshot.manifest_bytes)
+    row = doc["attempts"][-1]
+    assert row["status"] == ("timed_out" if fault == "timeout" else "failed")
+    assert row["reasons"] == [reason] and doc["state"] == "incomplete"
+    (scope,) = row["scopes"]
+    assert scope["coverage"] == "partial" and scope["observed"] == [claim]
+    (artifact,) = doc["artifacts"]
+    assert (
+        bytes(result.snapshot.resolve(artifact["artifact_id"], 0, artifact["length"]))
+        == data
+    )
+    assert not list((stage(workspace) / "tmp").iterdir())
+
+
+@pytest.mark.parametrize("fault", ["claim", "payload"])
+def test_public_verifier_rejects_live_inconsistency_with_matching_hashes(
+    workspace, fixture_worker, monkeypatch, capfd, fault
+):
+    from linvest import verify_bundle
+
+    with opened(workspace) as fd:
+        pub = p.capture_stream(fd, STAGE, profile=LIVE)
+    bundle = workspace / "bundles" / pub.bundle_id
+    manifest = bundle / "manifest.json"
+    doc = json.loads(manifest.read_bytes())
+    claim = doc["attempts"][0]["scopes"][0]["observed"][0]
+    if fault == "claim":
+        claim["host_view"]["net_ns"] = doc["context"]["net_ns"] = "99"
+    else:
+        artifact = doc["artifacts"][0]
+        blob = bundle / artifact["path"]
+        original = blob.read_bytes()
+        altered = original.replace(b"net:[11]", b"net:[99]")
+        assert altered != original and len(altered) == len(original)
+        key = hashlib.sha256(altered).hexdigest()
+        blob.write_bytes(altered)
+        blob.rename(blob.with_name(key))
+        artifact.update(sha256=key, path="raw/sha256/" + key)
+    manifest.write_bytes(deterministic_bytes(doc))
+    digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    monkeypatch.setattr(
+        src, "worker_view", lambda: pytest.fail("verify reopened live sources")
+    )
+    with opened(bundle.parent) as fd:
+        result = verify_bundle(fd, bundle.name, expected_manifest_sha256=digest)
+    assert result.structure == "valid" and result.integrity == "verified"
+    assert (
+        result.authenticity_reference == "matched"
+        and result.profile_consistency == "failed"
+    )
+    assert result.snapshot is None and result.coverage == ()
+    assert result.diagnostics[0].code == "live.claim"
+    assert (
+        cli.main(
+            ["verify", str(bundle), "--manifest-sha256", digest, "--format", "json"]
+        )
+        == cli.Exit.INVALID
+    )
+    assert json.loads(capfd.readouterr().out)["profile_consistency"] == "failed"
+
+
+def test_process_enumeration_interval_must_repeat(tree):
+    for i in range(50, 58):
+        (tree / str(i)).mkdir()
+    with handles(tree) as (root, own, fds):
+        first, second = src.batches("live-process", "visible", root, own, fds)
+    data = framing.encode(first)
+    fingerprint = LIVE.check_payload(framing.source_claim("visible", 0, data), data)
+    assert fingerprint is not None
+    changed = framing.encode(
+        [replace(second[0], start=second[0].start - 1), *second[1:]]
+    )
+    claim = framing.source_claim("visible", 1, changed)
+    assert (
+        claim["enumeration_sha256"]
+        == framing.source_claim("visible", 0, data)["enumeration_sha256"]
+    )
+    with pytest.raises(Rejected, match="live.enumeration"):
+        LIVE.check_payload(claim, changed, fingerprint)

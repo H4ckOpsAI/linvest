@@ -29,6 +29,9 @@ ENTRY_LIMIT = 512
 MAX_BATCH = 512 << 10
 TABLE_BYTES = 128 << 10
 SMALL = 8192
+COMM_BYTES = 256
+LINK_BYTES = 4095  # Linux proc PID link text is bounded by PATH_MAX minus NUL.
+NS_BYTES = 49  # proc_ns_readlink formats into a 50-byte NUL-terminated buffer.
 MAGIC = b"LINVOBS\x01"
 # name length, reason index, payload length, UTC ns endpoints, monotonic ns endpoints
 HEADER = struct.Struct("!HB I QQQQ")
@@ -43,6 +46,13 @@ REASONS = (
     "record_limit",
     "malformed_input",
     "field_unknown",
+)
+ACCESS_FAILURES = (
+    "permission_denied",
+    "source_absent",
+    "unsupported_source",
+    "read_error",
+    "source_changed",
 )
 SCOPES = {
     "live-host": ("context",),
@@ -156,6 +166,10 @@ class Record:
     mono: int
     until: int
 
+    @property
+    def encoded_size(self) -> int:
+        return HEADER.size + len(self.name) + len(self.value.data)
+
     def encode(self) -> bytes:
         name, data = self.name.encode("ascii"), self.value.data
         return (
@@ -182,12 +196,18 @@ def sample(name: str, fn: Callable[[], Value], *, volatile: bool = False) -> Rec
     return Record(name, value, start, time.time_ns(), mono, time.monotonic_ns())
 
 
+def link_identity(data: bytes | memoryview, kind: str) -> str | None:
+    match = re.fullmatch(kind.encode() + rb":\[([1-9][0-9]{0,19})\]", data)
+    if match is None or int(match[1]) >= 2 ** (64 if kind == "socket" else 32):
+        return None
+    return match[1].decode("ascii")
+
+
 def namespace(parent: int, kind: str) -> Value:
     if kind not in ("pid", "mnt", "net"):
         raise SourceError("unsupported_source")
     data = target(parent, "ns/" + kind)
-    valid = re.fullmatch(kind.encode() + rb":\[[0-9]{1,20}\]", data)
-    return Value(data, "" if valid else "malformed_input")
+    return Value(data, "" if link_identity(data, kind) else "malformed_input")
 
 
 def start_ticks(data: bytes, pid: str) -> bytes | None:
@@ -198,7 +218,10 @@ def start_ticks(data: bytes, pid: str) -> bytes | None:
         sep
         and prefix.startswith(pid.encode() + b" (")
         and len(fields) >= 20
-        and re.fullmatch(rb"[0-9]{1,20}", fields[19])
+        and re.fullmatch(rb"[A-Za-z]", fields[0])
+        and all(re.fullmatch(rb"-?[0-9]{1,20}", field) for field in fields[1:19])
+        and re.fullmatch(rb"(?:0|[1-9][0-9]{0,19})", fields[19])
+        and int(fields[19]) < 2**64
     ):
         return fields[19]
     return None
@@ -313,7 +336,7 @@ def process(root: int, pid: str, fd_dir: int) -> list[Record]:
         before = take("stat.before", identity)
         for k in ("pid", "net", "mnt"):
             take("ns." + k, partial(namespace, proc, k))
-        take("comm", lambda: read_bytes(proc, "comm", 256, fd_dir))
+        take("comm", lambda: read_bytes(proc, "comm", COMM_BYTES, fd_dir))
         take("status", lambda: read_bytes(proc, "status", SMALL, fd_dir))
         take("exe", lambda: Value(target(proc, "exe")))
         start, mono = time.time_ns(), time.monotonic_ns()
@@ -344,7 +367,7 @@ def process(root: int, pid: str, fd_dir: int) -> list[Record]:
                             return Value(
                                 link,
                                 ""
-                                if re.fullmatch(rb"socket:\[[0-9]{1,20}\]", link)
+                                if link_identity(link, "socket")
                                 else "malformed_input",
                             )
                         # Retain only the descriptor number for a non-socket target.
@@ -363,17 +386,23 @@ def process(root: int, pid: str, fd_dir: int) -> list[Record]:
     return rows
 
 
+def table_header(data: bytes | memoryview, protocol: str) -> bool:
+    marker = b"Num" if protocol == "unix" else b"sl"
+    return re.match(rb"[ \t]*" + marker + rb"(?=\s|$)", data) is not None
+
+
 def network(own: int, protocol: str, fd_dir: int) -> list[Record]:
     if protocol not in PROTOCOLS:
         raise SourceError("unsupported_source")
 
     def table() -> Value:
         value = read_bytes(own, "net/" + protocol, TABLE_BYTES, fd_dir)
-        marker = b"Num" if protocol == "unix" else b"sl"
-        if not value.reason and value.data.split(None, 1)[:1] != [marker]:
+        if not value.reason and not table_header(value.data, protocol):
             return Value(value.data, "malformed_input")
         return value
 
+    # Both lookups use the pinned directory of this live worker. The installed
+    # worker never changes its namespace while these operations run.
     return [sample("ns.net", lambda: namespace(own, "net")), sample(protocol, table)]
 
 
@@ -392,8 +421,14 @@ def batches(
         for i in range(0, max(len(pids), 1), BATCH_PIDS):
             selected = pids[i : i + BATCH_PIDS]
             rows = [enumeration]
+            remaining = MAX_BATCH - len(MAGIC) - enumeration.encoded_size
             for name in selected:
-                rows.extend(process(root, name.decode("ascii"), fd_dir))
+                observed = process(root, name.decode("ascii"), fd_dir)
+                remaining -= sum(row.encoded_size for row in observed)
+                if remaining < 0:
+                    raise SourceError("byte_limit")
+                rows.extend(observed)
+                del observed
             yield rows
 
 

@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M09-A and M09-A-R1 are approved and merged on main at `a0c1284`. M09-B is implemented and locally qualified in the working tree, pending maintainer review.** The approved baseline was 460 passing cases on both interpreters. The live host, process and network profile publishes verified original evidence and records coverage and interruption. Its qualification below is specific to the tested ordinary-user Kali/ext4 environment. [M09-B implementation and operator workflow](docs/M09B_Live_Collection.md)
+**M09-A and M09-A-R1 are approved and merged on main at `a0c1284`. M09-B was provisionally accepted at `b46ed81` with 512 passing tests on both interpreters.** The M09-B-R1 working tree contains the live acquisition boundary corrections and remains pending final maintainer approval. Qualification is specific to the ordinary-user Kali/ext4 environment below. [M09-B implementation and operator workflow](docs/M09B_Live_Collection.md)
 
 ## Recovery baseline and completed milestones
 
@@ -277,6 +277,29 @@ The session began with a clean `main` at `a0c1284a0bef90e52c3ea62c58bc5b974222ab
 
 Qualification ran as UID 1000 on Kali Rolling 2026.4, Linux 7.2.15+kali-amd64, x86-64, using local ext4. Actual worker collection, a disposable child, ordinary-user access gaps and real interruption were exercised locally. PID reuse, clock and namespace changes, specific restriction scenarios and storage failures used fixtures or fault injection. Machine identity, kernel truthfulness, visibility beyond the selected mount and namespace, exact hard limits during stalled I/O, power loss, other distributions and independent security qualification remain open. [Measured results and limitations](docs/M09B_Live_Collection.md#measured-qualification)
 
+## M09-B-R1 boundary review
+
+The review began on clean `review/m09b-live-collection` at `b46ed81` against approved main `a0c1284`. Its scope covered the installed live worker, its framed source policy, public verification and interrupted recovery. The approved architecture decisions continue to apply. Envelope format 1, manifest schema 1.0 and profile `linux-volatile` 1.0 still describe the existing layout and supported selectors. The stricter validator can reject historically accepted inconsistency and missing limitations without rewriting original bytes. [Source and compatibility details](docs/M09B_Live_Collection.md#framing-time-and-identity)
+
+| Finding | Disposition and regression evidence |
+|---|---|
+| R1 · Aggregate capacity | Confirmed. A 217-record process fixture reaches 804,817 B including headers and names. Tests exercise 524,288 B, one byte over, and overflow during worker construction before and after a committed batch. The worker records `byte_limit` and earlier admitted bytes and extents survive. |
+| R2 · Network namespace | The installed worker's pinned self directory and stable task namespace support the per-table association. Covered stable worker identity, a different independently recorded host-worker identity, missing identity and simultaneous namespace and table failure. Matching link text supplies interval-specific context with namespace reuse and mutable table contents still possible. |
+| R3 · Source validation | Confirmed policy gaps. Enforced per-source ceilings and grammar, reason/payload validity, repeated enumeration interval and conservative treatment of malformed or absent identity. Cases distinguish preserved source bytes and read prefixes from invalid acquisition metadata. |
+| R4 · Public verification | Confirmed public verification previously accepted hash-consistent claim conflicts. It now reconstructs published live state and checks claims against raw envelopes offline. Tampered-claim and tampered-object cases retain exact digest agreement and fail profile consistency. Synthetic reference verification and replay retain their regression coverage. |
+| R5 · Between-batch failure | Confirmed. Access and resource stops preserve prior batches without a premature scope close. Tests exercise first-batch and later overflow, permission and descriptor exhaustion, supervised timeout, cancellation, malformed scope close and the worker resource frame. Open scope coverage remains partial with committed bytes and unknown before the first commit. |
+
+| Qualification gate | Result |
+|---|---|
+| CPython 3.14.10 source | Full suite passed 542 tests in 76.70 s with zero skips. The 512 provisionally accepted cases and 30 additional cases ran. |
+| CPython 3.11.15 installed wheel | Full suite passed 542 tests in 75.53 s with zero skips. From `/tmp`, `python -I -m pytest -q -ra -o pythonpath= /home/kali/linvest/tests` used the fresh offline wheel install with `PYTHONPATH` unset. |
+| Static checks | Ruff lint, format check and `--select S src/linvest` passed. Strict mypy passed for 21 source modules. |
+| Frozen inputs | All eight SHA-256 checks passed. `jq -cS .payload analysis.json` matched the frozen canonical payload byte for byte. |
+| Offline environment and distribution | uv offline lock and locked sync checks passed, as did dependency checks in both environments and after the 3.11 reinstall. The wheel was built offline with `--no-build-isolation` using the pinned setuptools 80.9.0 already in the 3.14 environment. All 28 package members matched the wheel, source and isolated installed copy. Wheel SHA-256 `a7e44a14e8e5df2c94f15e67c25dfca534d05d59df9bfccb5e14d9c553e9ae09`. |
+| Installed live smoke | Ordinary-user collect and verify returned 0. The capture admitted 10 objects, 144,197 logical bytes and five complete network scopes, with partial host and process coverage. Real SIGINT during the second process transfer returned 130. Recovery and verify returned 1, retained the host and first process objects covering eight PIDs and excluded a 15,910 B prefix. Repeat recovery returned `existing_synced`. Synthetic collect, verify, replay and analyze returned 0. |
+
+Qualification used the established private local ext4 test parent as UID 1000 on Kali Rolling 2026.4, x86-64 Linux 7.2.15+kali-amd64. Source truth and external custody remain unverified. Worker and reader deadlines remain cooperative around kernel I/O. Isolated offline build reproducibility, real power loss and quota exhaustion, hostile-kernel behavior and qualification on additional distributions remain open.
+
 ## Next actionable task
 
-The maintainer can review the M09-B working tree. After approval, separately authorize M09-C for bounded account and privilege configuration, cron and systemd persistence sources, selected SSH authorization metadata and authentication evidence. Require per-source coverage and byte provenance with fixtures for unavailable and sensitive inputs. M10 and M11 own parsing, identity joins and findings.
+The maintainer can review the M09-B-R1 working tree for final M09-B approval on the tested platform. After approval, separately authorize M09-C for bounded account and privilege configuration, cron and systemd persistence sources, selected SSH authorization metadata and authentication evidence. Require per-source coverage and byte provenance with fixtures for unavailable and sensitive inputs. M10 and M11 own parsing, identity joins and findings.

@@ -207,6 +207,8 @@ def _render(
         "physical_bytes": result.physical_bytes,
         "logical_bytes": result.logical_bytes,
     }
+    if result.profile_consistency != "not_applicable":
+        summary["profile_consistency"] = result.profile_consistency
     if config.output == "json":
         return (
             json.dumps(

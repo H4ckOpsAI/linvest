@@ -95,7 +95,8 @@ def entries(value: Span, *, pid: bool) -> list[str]:
     numbers = raw.split(b"\n") if raw else []
     pattern = rb"[1-9][0-9]{0,9}" if pid else rb"(?:0|[1-9][0-9]{0,9})"
     require(
-        len(numbers) <= (src.PID_LIMIT if pid else src.FD_LIMIT)
+        value.reason in ("", "record_limit", *src.ACCESS_FAILURES)
+        and len(numbers) <= maximum
         and len(set(numbers)) == len(numbers)
         and all(re.fullmatch(pattern, x) for x in numbers),
         "live.enumeration",
@@ -104,16 +105,116 @@ def entries(value: Span, *, pid: bool) -> list[str]:
 
 
 def unobserved(data: bytes | memoryview, reason: str) -> bool:
-    return not data and reason in (
-        "source_absent",
-        "permission_denied",
-        "read_error",
-        "source_changed",
-        "unsupported_source",
-    )
+    return not data and reason in src.ACCESS_FAILURES
 
 
 BOOT = rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+NUMERIC = {
+    "worker.pid": (rb"[1-9][0-9]{0,9}", 2**31 - 1),
+    "worker.euid": (rb"(?:0|[1-9][0-9]{0,9})", 2**32 - 1),
+    "proc.flags": (rb"(?:0|[1-9][0-9]{0,19})", 2**64 - 1),
+}
+
+
+def observation(row: Span, reasons: set[str]) -> None:
+    pid, sep, key = row.name.partition("/")
+    if not sep:
+        key = pid
+    raw, reason = row.data, row.reason
+    if key in ("pid.entries", "fd.entries"):
+        return  # Validated with the selector-specific enumeration grammar.
+    if key == "directory":
+        require(unobserved(raw, reason), "live.directory")
+        return
+    if key in NUMERIC:
+        pattern, maximum = NUMERIC[key]
+        require(
+            (key == "proc.flags" and unobserved(raw, reason))
+            or (
+                not reason
+                and re.fullmatch(pattern, raw) is not None
+                and int(bytes(raw)) <= maximum
+            ),
+            "live.scalar",
+        )
+        return
+
+    ns_kind = (
+        "net" if key == "net.after" else key.rsplit(".ns.", 1)[-1].removeprefix("ns.")
+    )
+    is_ns = ns_kind in ("pid", "net", "mnt")
+    is_socket = key.startswith("fd.")
+    is_link = is_ns or is_socket or key in ("exe", "exe.after", "proc.self")
+    is_table = key in src.PROTOCOLS
+    is_stat = key in ("stat.before", "stat.after")
+    limit = {
+        "comm": src.COMM_BYTES,
+        "kernel.arch": 64,
+    }.get(
+        key,
+        src.NS_BYTES
+        if is_ns
+        else src.LINK_BYTES
+        if is_link
+        else src.TABLE_BYTES
+        if is_table
+        else src.SMALL,
+    )
+    require(len(raw) <= limit, "live.length")
+    if is_socket:
+        require(not raw or bytes(raw[:7]) == b"socket:", "live.descriptor")
+
+    allowed: tuple[str, ...] = ("", *src.ACCESS_FAILURES)
+    if is_stat or is_ns or is_socket or is_table:
+        allowed += ("malformed_input",)
+    if not is_link and key != "kernel.arch":
+        allowed += ("byte_limit",)
+    if key == "proc.mountinfo":
+        allowed += ("field_unknown",)
+    require(reason in allowed, "live.reason")
+    if reason == "byte_limit" and key != "proc.mountinfo":
+        require(len(raw) == limit, "live.reason")
+    if key == "proc.mountinfo":
+        lines = bytes(raw).splitlines(keepends=True)
+        if (
+            len(raw) == limit
+            and reason == "byte_limit"
+            and lines
+            and not lines[-1].endswith(b"\n")
+        ):
+            lines.pop()  # The bounded selected output may end mid-line.
+        require(
+            (reason != "field_unknown" or not raw)
+            and all(
+                line.endswith(b"\n") and line.split(None, 5)[4:5] == [b"/proc"]
+                for line in lines
+            ),
+            "live.mount_selection",
+        )
+    if key == "kernel.arch":
+        require(not reason, "live.reason")
+    if reason in src.ACCESS_FAILURES and is_link:
+        require(not raw, "live.reason")
+
+    if reason and reason != "malformed_input":
+        return
+    valid = bool(raw)
+    if is_ns:
+        valid = src.link_identity(raw, ns_kind) is not None
+    elif is_socket:
+        valid = not raw or src.link_identity(raw, "socket") is not None
+    elif is_table:
+        valid = src.table_header(raw, key)
+    elif is_stat:
+        valid = src.start_ticks(bytes(raw), pid) is not None
+    elif key == "proc.self":
+        valid = re.fullmatch(rb"[1-9][0-9]{0,9}", raw) is not None
+    if reason == "malformed_input":
+        require(not valid, "live.reason")
+    elif not valid:
+        reasons.add(
+            "malformed_input" if is_stat or is_table or is_socket else "field_unknown"
+        )
 
 
 def host_view(rows: list[Span], reasons: set[str]) -> Document:
@@ -129,6 +230,10 @@ def host_view(rows: list[Span], reasons: set[str]) -> Document:
             return None
         return match[1].decode("ascii")
 
+    def ns(kind: str) -> str | None:
+        row = by_name["worker.ns." + kind]
+        return None if row.reason else src.link_identity(row.data, kind)
+
     mask = None
     status = by_name["worker.status"]
     if not status.reason:
@@ -139,9 +244,9 @@ def host_view(rows: list[Span], reasons: set[str]) -> Document:
             reasons.add("field_unknown")
     return {
         "boot_id": token("boot.id", b"(" + BOOT + rb")\n?"),
-        "pid_ns": token("worker.ns.pid", rb"pid:\[([0-9]{1,20})\]"),
-        "net_ns": token("worker.ns.net", rb"net:\[([0-9]{1,20})\]"),
-        "mount_ns": token("worker.ns.mnt", rb"mnt:\[([0-9]{1,20})\]"),
+        "pid_ns": ns("pid"),
+        "net_ns": ns("net"),
+        "mount_ns": ns("mnt"),
         "cap_mask": mask,
         "uid": token("worker.euid", rb"([0-9]{1,10})"),
     }
@@ -152,25 +257,7 @@ def source_claim(scope: str, batch: int, data: bytes | bytearray) -> Document:
     require(bool(rows), "live.empty")
     keys = [r.name for r in rows]
     reasons = {r.reason for r in rows if r.reason}
-    for row in rows:
-        require(
-            len(row.data)
-            <= (src.TABLE_BYTES if row.name in src.PROTOCOLS else src.SMALL),
-            "live.length",
-        )
     require(all(a.until <= b.mono for a, b in itertools.pairwise(rows)), "live.clock")
-    for row in rows:
-        if row.reason:
-            continue
-        data_view = row.data
-        if ".ns." in row.name or row.name.startswith("ns.") or "/ns." in row.name:
-            kind = row.name.rsplit(".", 1)[1]
-            if not re.fullmatch(kind.encode() + rb":\[[0-9]{1,20}\]", data_view):
-                reasons.add("field_unknown")
-        if row.name in src.PROTOCOLS and bytes(data_view[:32]).split(None, 1)[:1] != [
-            b"Num" if row.name == "unix" else b"sl"
-        ]:
-            reasons.add("malformed_input")
     view = None
     total = selected = 0
     if scope == "visible":
@@ -189,7 +276,6 @@ def source_claim(scope: str, batch: int, data: bytes | bytearray) -> Document:
             prefix = pid + "/"
             require(pos < len(rows), "live.process")
             if keys[pos] == prefix + "directory":
-                require(bool(rows[pos].reason) and not rows[pos].data, "live.process")
                 pos += 1
                 continue
             require(
@@ -204,18 +290,20 @@ def source_claim(scope: str, batch: int, data: bytes | bytearray) -> Document:
                 prefix + k for k in ("net.after", "exe.after", "stat.after")
             ]
             require(keys[pos : pos + len(expected)] == expected, "live.process")
-            for fdrow in rows[pos : pos + len(fds)]:
-                require(
-                    not fdrow.data or bytes(fdrow.data).startswith(b"socket:"),
-                    "live.descriptor",
-                )
             net_after, exe_after, last = rows[pos + len(fds) : pos + len(expected)]
             if any(
                 not a.reason and not b.reason and a.data != b.data
                 for a, b in ((net, net_after), (exe, exe_after))
             ):
                 reasons.add("source_changed")
-            ticks = [src.start_ticks(bytes(r.data), pid) for r in (first, last)]
+            ticks = [
+                src.start_ticks(bytes(r.data), pid)
+                if not r.reason or (r is last and r.reason == "source_changed")
+                else None
+                for r in (first, last)
+            ]
+            if last.reason == "source_changed" and last.data:
+                require(None not in ticks and ticks[0] != ticks[1], "live.identity")
             if None in ticks:
                 reasons.add("field_unknown")
             elif ticks[0] != ticks[1]:
@@ -231,6 +319,8 @@ def source_claim(scope: str, batch: int, data: bytes | bytearray) -> Document:
             "live.table",
         )
         require(not unobserved(rows[1].data, rows[1].reason), "live.unavailable")
+    for row in rows:
+        observation(row, reasons)
     return {
         "host_view": view,
         "enumeration_sha256": hashlib.sha256(rows[0].data).hexdigest()
@@ -249,4 +339,8 @@ def source_claim(scope: str, batch: int, data: bytes | bytearray) -> Document:
 
 
 def encode(rows: Sequence[src.Record]) -> bytes:
-    return src.MAGIC + b"".join(r.encode() for r in rows)
+    if len(rows) > MAX_RECORDS:
+        raise src.SourceError("record_limit")
+    if len(src.MAGIC) + sum(row.encoded_size for row in rows) > src.MAX_BATCH:
+        raise src.SourceError("byte_limit")
+    return b"".join(itertools.chain((src.MAGIC,), (row.encode() for row in rows)))

@@ -19,6 +19,7 @@ from .contract import (
     structure,
 )
 from .filesystem import Entries, check_parent, directory, read_regular
+from .live_profile import LIVE, payload_claims, validate_public
 from .original import Coverage, validate_manifest
 
 
@@ -70,6 +71,7 @@ class Verification:
     logical_bytes: int | None = None
     diagnostics: tuple[Diagnostic, ...] = ()
     snapshot: Snapshot | None = field(default=None, repr=False)
+    profile_consistency: str = "not_applicable"
 
 
 def verify_bundle(
@@ -124,6 +126,12 @@ def _verify_bundle(
             result = replace(result, structure="valid")
             require(doc["bundle_id"] == bundle_id, "semantic.bundle_name")
             coverage = validate_manifest(doc, budget)
+            ctx = doc["context"]
+            live = ctx["mode"] == "live" or ctx["profile_id"] == LIVE.identifier
+            if live:
+                result = replace(result, profile_consistency="failed")
+                validate_public(doc, budget)
+                result = replace(result, profile_consistency="unchecked")
             sizes = {r["sha256"]: r["length"] for r in doc["artifacts"]}
             acquisitions = {
                 r["artifact_id"]: Acquisition(
@@ -154,6 +162,15 @@ def _verify_bundle(
             physical_bytes=sum(sizes.values()),
             logical_bytes=sum(r["length"] for r in doc["artifacts"]),
         )
+        if live:
+            result = replace(result, profile_consistency="failed", coverage=())
+            enumeration = None
+            for key, claims in payload_claims(doc).items():
+                for claim in claims:
+                    budget.tick(claim["records"])
+                    enumeration = LIVE.check_payload(claim, objects[key], enumeration)
+            budget.tick(0)
+            result = replace(result, profile_consistency="verified", coverage=coverage)
         require(
             result.authenticity_reference != "mismatch", "reference.digest_mismatch"
         )
