@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M01–M09-B, including M09-B-R1, are approved and merged.** The maintainer authorized M09-C from clean main at `a0d12e5`. M09-C baseline `5bf1f21` on `review/m09c-system-collection` was provisionally accepted with 583 passing tests on both approved interpreters. The authorized M09-C-R1 review covers source admission, journal cleanup, scope capacity, account-field protection and coordinator work. Final approval is pending. [M09-C implementation and qualification](docs/M09C_System_Collection.md)
+**M01–M09 and all acquisition correction cycles are approved and merged on main at `55299a9`.** The approved baseline passed 627 cases on both CPython 3.14.10 and the CPython 3.11.15 installed wheel, with zero reported skips. The maintainer authorized M10-A only. Its implementation adds deterministic offline normalization, separate from investigation analysis. [M10-A contract and measurements](docs/M10A_Normalization_Foundation.md)
 
 ## Recovery baseline and completed milestones
 
@@ -28,7 +28,9 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M10 parsing and normalization | 05-B, 09 | Parsers for M09 with golden Linux samples, typed entities, identity and coverage propagation. Validate malformed and ambiguous data, namespace restrictions, PID reuse and supported source variants. **Linux investigation engine gate** on named test images. | 4–6 |
+| 2 · M10-A normalization foundation | 09 | Verified snapshot dispatch, versioned typed observations, exact reference resolution and reproducible private output. Implementation submitted for review. | Implemented |
+| 2 · M10-B volatile parsers | 10-A | Expand process, namespace, socket and descriptor grammars. Exercise restricted views, source races and PID reuse. | Pending |
+| 2 · M10-C system and authentication parsers | 10-B | Expand account, privilege, persistence, SSH and log grammars. Qualify variants, malformed data and unresolved identities on named images for the Linux investigation engine gate. | Pending |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
 | 3 · M13 investigation reports | 11 | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
 | 3 · M14 qualification | Start at 05-B; gate after 13 | Golden replay, tamper and hostile-input suites, egress tests and named full VM matrix. Measure runtime, memory, disk use, coverage and baseline/seeded detection outcomes under a documented profile. | 5–8 |
@@ -406,7 +408,14 @@ matched source and installation, and the installed CLI verified the frozen
 bundle against its independent digest. Wheel SHA-256
 `9275de8db449b8bf7944ae8bea4944528fce9cb53a4096440793436df20bbb84`.
 
+## M10-A implementation and qualification
+
+The public normalize command re-verifies complete or incomplete originals, supports optional independent manifest binding and publishes a separate restricted dataset. Five installed grammars cover fixture OS ID, boot ID, process start ticks, passwd identity fields and traditional log timestamps. The original and analysis 1.0 schemas and eight frozen vectors retain their approved bytes. No acquisition code or dependency lock changed.
+
+The two controlled workloads produced 3 and 98 observations in 0.207 and 0.394 seconds with 238,312 and 471,056 peak traced bytes, respectively. M14 still owns distribution, hard-I/O, containment, durability and whole-process resource qualification. M17 still owns matched scalability and competitive evaluation. [Test method and limitations](docs/M10A_Normalization_Foundation.md#measured-qualification)
+
+Final qualification on the private ext4 parent passed **650 tests** on CPython 3.14.10 source (96.59 s) and **650 tests** on the fresh CPython 3.11.15 installed wheel (100.15 s), with zero skips. All 627 baseline cases ran alongside 23 new cases. The focused run passed 23 in 4.41 s. Ruff lint, format and security rules, strict mypy (28 modules), eight original fixture checksums, independent analysis encoding, offline lock, locked sync and dependency checks passed. The pinned setuptools 80.9.0 offline build used no isolation because the isolated cache lacked the pin. All 36 packaged files matched the installed wheel and source. Independent audit-hook CLI runs produced identical 7,994-byte normalized documents on both interpreters. The compact jq payload SHA-256 matched the stored digest and the golden fixture. [Packaging procedure and artifact digest](docs/M10A_Normalization_Foundation.md#distribution-and-regression-procedure)
+
 ## Next actionable task
 
-Maintainer review of the M09-C-R2 diff and qualification results. M10 requires
-separate authorization after M09-C approval.
+Maintainer review of M10-A, followed by separate authorization for M10-B and then M10-C.

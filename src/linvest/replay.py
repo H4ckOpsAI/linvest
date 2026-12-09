@@ -1,6 +1,7 @@
 """Generate only the versioned, hand-authored reference interpretation."""
 
 import os
+import re
 from dataclasses import dataclass, replace
 
 from . import storage, synthetic
@@ -92,6 +93,22 @@ def replay(case: int, bundle: str, limits: Limits = DEFAULT_LIMITS) -> Replay:
     if checked.disposition != "valid":
         raise Rejected(checked.diagnostics[0].code)
     result = Replay(aid, snapshot.manifest_sha256, "analysis_valid", doc["state"])
+    return publish(case, result, "analysis.json", data, budget)
+
+
+def publish(
+    case: int, result: Replay, filename: str, data: bytes, budget: Budget
+) -> Replay:
+    """Publish one installed derived document into a fresh private analysis directory."""
+    aid = result.analysis_id
+    prefix = {"analysis.json": "analysis", "normalized.json": "normalized"}.get(
+        filename
+    )
+    require(
+        prefix is not None
+        and re.fullmatch(f"{prefix}-[a-f0-9]{{32}}", aid) is not None,
+        "publication.destination",
+    )
     budget.tick()
     storage.mkdir(case, "analyses", shared=True)
     with storage.folder(case, "analyses") as analyses:
@@ -102,7 +119,7 @@ def replay(case: int, bundle: str, limits: Limits = DEFAULT_LIMITS) -> Replay:
         visible = synced = False
         try:
             with storage.folder(analyses, temp) as candidate:
-                storage.store_file(candidate, "analysis.json", data, budget)
+                storage.store_file(candidate, filename, data, budget)
                 os.fsync(candidate)
                 budget.tick()
                 identity = os.fstat(candidate)
@@ -149,7 +166,7 @@ def replay(case: int, bundle: str, limits: Limits = DEFAULT_LIMITS) -> Replay:
             try:
                 with storage.folder(analyses, temp) as candidate:
                     try:
-                        os.unlink("analysis.json", dir_fd=candidate)
+                        os.unlink(filename, dir_fd=candidate)
                     except FileNotFoundError:
                         pass
                 os.rmdir(temp, dir_fd=analyses)

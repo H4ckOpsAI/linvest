@@ -1,0 +1,6 @@
+{
+  "host.boot": {"boot_id": ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", null]},
+  "process.identity_candidate": {"pid": [42, "42", null], "start_ticks": ["9876", "9876", null], "pid_namespace": [null, null, "unobserved"]},
+  "account.local": {"name": ["demo", "demo", null], "uid": [0, "0000", null], "gid": [17, "17", null]},
+  "authentication.local_time": {"local_month_day_time": ["Dec  9 12:34:56", "Dec  9 12:34:56", null], "year": [null, null, "unobserved"], "timezone": [null, null, "unobserved"]}
+}

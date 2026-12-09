@@ -238,13 +238,20 @@ def decode_with_framing_work(
 
 
 @cache
-def validator(kind: Kind) -> Draft202012Validator:
+def validator(
+    kind: Literal["manifest", "analysis", "normalized"],
+) -> Draft202012Validator:
     def load(name: str) -> Document:
         path = files("linvest").joinpath("schemas", name + "-1.0.json")
         return dict(json.loads(path.read_bytes()))
 
     common = load("common")
     registry = Registry().with_resource(common["$id"], Resource.from_contents(common))
+    if kind == "normalized":
+        manifest = load("manifest")
+        registry = registry.with_resource(
+            manifest["$id"], Resource.from_contents(manifest)
+        )
     checker = FormatChecker(formats=[])
 
     @checker.checks("linvest-utc", raises=ValueError)

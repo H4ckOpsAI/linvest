@@ -28,6 +28,7 @@ from .cli_paths import read_selected, selected_parent
 from .config import LIMIT_NAMES, Config, load_config
 from .contract import Rejected, require
 from .live_profile import LIVE
+from .normalize import normalize
 from .replay import ReplayPublicationError, replay
 from .system_profile import SYSTEM
 
@@ -99,6 +100,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     generate.add_argument("--case", required=True)
     generate.add_argument("bundle_id", metavar="BUNDLE_ID")
+    normal = commands.add_parser(
+        "normalize", help="normalize a verified original offline"
+    )
+    normal.add_argument("--case", required=True)
+    normal.add_argument("bundle_id", metavar="BUNDLE_ID")
+    normal.add_argument("--manifest-sha256", metavar="HEX")
     for command in (verify, analyze):
         command.add_argument(
             "bundle", metavar="BUNDLE", help="path to the bundle directory"
@@ -106,7 +113,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--manifest-sha256", metavar="HEX", help="independent manifest SHA-256"
         )
-    for command in (verify, analyze, collect, recover, generate):
+    for command in (verify, analyze, collect, recover, generate, normal):
         command.add_argument(
             "--format", dest="output", choices=("human", "json"), help="result format"
         )
@@ -294,7 +301,7 @@ def _run(argv: Sequence[str] | None) -> Exit:
         )
         return Exit.USAGE
 
-    if args.command in ("collect", "recover", "replay"):
+    if args.command in ("collect", "recover", "replay", "normalize"):
         return _case_command(args, config)
 
     try:
@@ -372,7 +379,18 @@ def _case_command(args: argparse.Namespace, config: Config) -> Exit:
             selected_parent(args.case) as (parent, name),
             storage.case_directory(parent, name) as case,
         ):
-            if args.command == "replay":
+            if args.command == "normalize":
+                result.update(
+                    asdict(
+                        normalize(
+                            case, args.bundle_id, config.limits, args.manifest_sha256
+                        )
+                    )
+                )
+                result["authenticity_reference"] = (
+                    "matched" if args.manifest_sha256 else "not_supplied"
+                )
+            elif args.command == "replay":
                 result.update(
                     asdict(replay(case, args.bundle_id, config.limits)), synthetic=True
                 )
@@ -410,7 +428,9 @@ def _case_command(args: argparse.Namespace, config: Config) -> Exit:
         )
     except (OSError, Rejected, KeyboardInterrupt) as exc:
         if isinstance(exc, ReplayPublicationError):
-            result.update(asdict(exc.result), synthetic=True)
+            result.update(asdict(exc.result))
+            if args.command == "replay":
+                result["synthetic"] = True
         if isinstance(exc, KeyboardInterrupt):
             code, status = "interrupted", Exit.INTERRUPTED
         elif isinstance(exc, Rejected):

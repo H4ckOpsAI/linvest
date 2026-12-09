@@ -120,3 +120,7 @@ Selected journal command output is a multiplexed observation with the
 executable policy and each stream explicitly identified. The evidence store
 retains its existing access, admission and publication boundary. The M09-C
 implementation remains subject to maintainer review. [System collection contract](M09C_System_Collection.md)
+
+## M10-A intermediate dataset under D06–D08
+
+The maintainer authorized a deterministic parsing foundation at `55299a9`. Analysis 1.0 requires correlator and ruleset identities even when no evaluation exists. The separately versioned normalized 1.0 document binds verified originals and parser policies ahead of those stages. It reuses manifest descriptors, common byte references, component identity shape, canonical serialization and private derived publication. Existing original, analysis and checkpoint interfaces retain their interpretation. The new intermediate contract is submitted for maintainer review. [M10-A contract](M10A_Normalization_Foundation.md)
