@@ -366,8 +366,9 @@ GENERATED = GeneratedProfile(
 
 def resolve(identifier: str, version: str) -> Profile:
     from .live_profile import LIVE
+    from .system_profile import SYSTEM
 
-    for profile in (REFERENCE, GENERATED, LIVE):
+    for profile in (REFERENCE, GENERATED, LIVE, SYSTEM):
         if (identifier, version) == (profile.identifier, profile.version):
             return profile
     raise Rejected("unsupported.profile")

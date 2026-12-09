@@ -9,7 +9,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .contract import Budget, Document, Rejected, decode, deterministic_bytes, require
 from .registry import Collector
@@ -30,6 +30,7 @@ def _os_failure(error: OSError) -> WorkerFailure:
 class Assignment:
     collector: Collector
     attempt: str
+    profile_id: str = field(default="", kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ def _launch(inv: Assignment) -> subprocess.Popen[bytes]:
             "linvest.worker",
             inv.collector.slot,
             inv.attempt,
+            *([inv.profile_id] if inv.profile_id == "linux-system" else []),
         ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,

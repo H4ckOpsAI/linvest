@@ -176,10 +176,11 @@ def initial_access(uid: int) -> Document:
 
 
 def host_context(context: Document, claim: Document) -> Document:
-    view = claim["host_view"]
+    view = claim.get("host_view")
     if claim["scope"] != "context":
         require(view is None, "live.context")
         return context
+    view = claim["host_view"]
     patterns = {
         "boot_id": BOOT.decode("ascii"),
         "pid_ns": "[0-9]{1,20}",
@@ -210,6 +211,8 @@ def host_context(context: Document, claim: Document) -> Document:
 
 
 class LiveProfile(profiles.StreamProfile):
+    skeleton = staticmethod(skeleton)
+
     def capture_identity(self, stage: str, investigation: str) -> str:
         return (
             "cap-"
@@ -228,7 +231,7 @@ class LiveProfile(profiles.StreamProfile):
             host_id="host-" + storage.token(),
             **initial_access(os.geteuid()),
         )
-        return skeleton(stage, investigation, capture, ctx, limits)
+        return self.skeleton(stage, investigation, capture, ctx, limits)
 
     def completed_context(self, context: Document, elapsed_ns: int = 0) -> Document:
         return dict(context, ended_utc=src.utc(time.time_ns()), duration_ns=elapsed_ns)
@@ -400,7 +403,7 @@ class LiveProfile(profiles.StreamProfile):
             else ctx["ended_utc"] is None and ctx["duration_ns"] is None,
             "live.time",
         )
-        expected = skeleton(
+        expected = self.skeleton(
             stage,
             case,
             self.capture_identity(stage, case),
@@ -416,8 +419,8 @@ class LiveProfile(profiles.StreamProfile):
         expected.update(state=doc["state"], reasons=doc["reasons"])
         rows = doc["attempts"]
         require(
-            len(rows) <= len(COLLECTORS)
-            and (not complete or len(rows) == len(COLLECTORS))
+            len(rows) <= len(self.collectors)
+            and (not complete or len(rows) == len(self.collectors))
             and (active is None or bool(rows) and rows[-1]["attempt_id"] == active),
             "live.order",
         )
@@ -520,13 +523,15 @@ class LiveProfile(profiles.StreamProfile):
 LIVE = LiveProfile("linux-volatile", "1.0", 2, COLLECTORS, method="kernel_interface")
 
 
-def validate_public(doc: Document, budget: Budget) -> None:
+def validate_public(doc: Document, budget: Budget) -> LiveProfile:
     """Reconstruct published state using the acquisition ceilings it records."""
     ctx = doc["context"]
-    require(
-        (ctx["profile_id"], ctx["profile_version"]) == (LIVE.identifier, LIVE.version),
-        "unsupported.live_profile",
-    )
+    try:
+        profile = profiles.resolve(ctx["profile_id"], ctx["profile_version"])
+    except Rejected:
+        raise Rejected("unsupported.live_profile") from None
+    if not isinstance(profile, LiveProfile):
+        raise Rejected("unsupported.live_profile")
     stage = doc["bundle_id"].removeprefix("bundle-")
     require(re.fullmatch("[0-9a-f]{32}", stage) is not None, "live.binding")
     bounds = ctx["limits"]
@@ -541,8 +546,9 @@ def validate_public(doc: Document, budget: Budget) -> None:
     except (KeyError, ValueError):
         raise Rejected("live.limit") from None
     budget.tick(1 + sum(len(doc[key]) for key in ("plan", "attempts", "artifacts")))
-    LIVE.validate(doc, None, stage, limits)
+    profile.validate(doc, None, stage, limits)
     budget.tick(0)
+    return profile
 
 
 def payload_claims(manifest: Document) -> dict[str, list[Document]]:

@@ -33,3 +33,5 @@ files = ["src"]
 [tool.ruff.lint.per-file-ignores]
 # The supervisor launches only the installed interpreter and fixed worker module.
 "src/linvest/supervision.py" = ["S404", "S603"]
+# The journal worker launches one pinned root-owned executable with fixed arguments.
+"src/linvest/system_journal.py" = ["S404", "S603"]

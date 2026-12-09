@@ -21,6 +21,7 @@ from .contract import (
 from .filesystem import Entries, check_parent, directory, read_regular
 from .live_profile import LIVE, payload_claims, validate_public
 from .original import Coverage, validate_manifest
+from .system_policy import PROFILE_ID as SYSTEM_ID
 
 
 @dataclass(frozen=True)
@@ -127,10 +128,13 @@ def _verify_bundle(
             require(doc["bundle_id"] == bundle_id, "semantic.bundle_name")
             coverage = validate_manifest(doc, budget)
             ctx = doc["context"]
-            live = ctx["mode"] == "live" or ctx["profile_id"] == LIVE.identifier
-            if live:
+            live_profile = None
+            if ctx["mode"] == "live" or ctx["profile_id"] in (
+                LIVE.identifier,
+                SYSTEM_ID,
+            ):
                 result = replace(result, profile_consistency="failed")
-                validate_public(doc, budget)
+                live_profile = validate_public(doc, budget)
                 result = replace(result, profile_consistency="unchecked")
             sizes = {r["sha256"]: r["length"] for r in doc["artifacts"]}
             acquisitions = {
@@ -162,13 +166,15 @@ def _verify_bundle(
             physical_bytes=sum(sizes.values()),
             logical_bytes=sum(r["length"] for r in doc["artifacts"]),
         )
-        if live:
+        if live_profile is not None:
             result = replace(result, profile_consistency="failed", coverage=())
             enumeration = None
             for key, claims in payload_claims(doc).items():
                 for claim in claims:
                     budget.tick(claim["records"])
-                    enumeration = LIVE.check_payload(claim, objects[key], enumeration)
+                    enumeration = live_profile.check_payload(
+                        claim, objects[key], enumeration
+                    )
             budget.tick(0)
             result = replace(result, profile_consistency="verified", coverage=coverage)
         require(

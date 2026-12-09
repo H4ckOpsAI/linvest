@@ -51,10 +51,10 @@ class Span:
     until: int
 
 
-def spans(data: bytes | bytearray) -> Iterator[Span]:
-    require(len(data) <= src.MAX_BATCH and data.startswith(src.MAGIC), "live.envelope")
+def spans(data: bytes | bytearray, *, magic: bytes = src.MAGIC) -> Iterator[Span]:
+    require(len(data) <= src.MAX_BATCH and data.startswith(magic), "live.envelope")
     view = memoryview(data)
-    pos = len(src.MAGIC)
+    pos = len(magic)
     count = 0
     while pos < len(view):
         count += 1
@@ -338,9 +338,9 @@ def source_claim(scope: str, batch: int, data: bytes | bytearray) -> Document:
     }
 
 
-def encode(rows: Sequence[src.Record]) -> bytes:
+def encode(rows: Sequence[src.Record], *, magic: bytes = src.MAGIC) -> bytes:
     if len(rows) > MAX_RECORDS:
         raise src.SourceError("record_limit")
-    if len(src.MAGIC) + sum(row.encoded_size for row in rows) > src.MAX_BATCH:
+    if len(magic) + sum(row.encoded_size for row in rows) > src.MAX_BATCH:
         raise src.SourceError("byte_limit")
-    return b"".join(itertools.chain((src.MAGIC,), (row.encode() for row in rows)))
+    return b"".join(itertools.chain((magic,), (row.encode() for row in rows)))

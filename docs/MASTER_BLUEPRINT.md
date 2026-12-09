@@ -105,3 +105,18 @@ The maintainer approved M08 including M08-R1 at `364887d`. The documentation-bas
 Under D01, D02, D04, D06–D08 the maintainer authorized M09-A to add installed acquisition policies, bounded streaming, incremental object admission and profile-aware recovery. This addresses sources whose eventual length and digest are unknown at dispatch. The proposed implementation pairs a separate private checkpoint version and worker protocol with the internal generated profile. The reference profile retains its v1 checkpoint, worker protocol and exact replay interpretation. Both publish evidence schema 1.0. An older coordinator rejects the new checkpoint version. Maintainer review of the implementation is pending. [M09-A contract](M09A_Acquisition_Infrastructure.md)
 
 M09-B follows infrastructure review and covers host context, process and network socket observations with namespace and identity context. M09-C adds accounts, privilege configuration, persistence and authentication. Each requires separate implementation authorization. Later flagship work includes file and package integrity, kernel and environment evidence, mature-tool observations and external evidence interoperability.
+
+### M09-C installed system profile
+
+The maintainer authorized M09-C against the approved M09-B-R1 revision
+`a0d12e5`. Under D01–D08 and D10, `linux-system` 1.0 is an explicit
+installed profile for the existing volatile selectors plus bounded local
+system and authentication sources. A separate identity keeps the existing
+`--live` selection and historical `linux-volatile` 1.0 plans stable.
+Persistent observations use a separately identified binary envelope under
+the existing manifest 1.0, checkpoint 2 and worker protocol 2. Installed
+policy reconstructs the effective selectors and source claims offline.
+Selected journal command output is a multiplexed observation with the
+executable policy and each stream explicitly identified. The evidence store
+retains its existing access, admission and publication boundary. The M09-C
+implementation remains subject to maintainer review. [System collection contract](M09C_System_Collection.md)

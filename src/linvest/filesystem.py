@@ -51,9 +51,9 @@ def filesystem_type(parent: int) -> int:
     return int(buf[0])
 
 
-def _open(parent: int, name: str, flags: int) -> int:
+def _open(parent: int, name: str, flags: int, *, mount_anchor: bool = False) -> int:
     # Linux x86-64 openat2(2), RESOLVE_NO_XDEV | NO_SYMLINKS | BENEATH.
-    how = _OpenHow(flags | os.O_CLOEXEC, 0, 0x01 | 0x04 | 0x08)
+    how = _OpenHow(flags | os.O_CLOEXEC, 0, (0 if mount_anchor else 0x01) | 0x04 | 0x08)
     fd = ctypes.CDLL(None, use_errno=True).syscall(
         437, parent, os.fsencode(name), ctypes.byref(how), ctypes.sizeof(how)
     )

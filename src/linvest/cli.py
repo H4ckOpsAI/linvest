@@ -29,6 +29,7 @@ from .config import LIMIT_NAMES, Config, load_config
 from .contract import Rejected, require
 from .live_profile import LIVE
 from .replay import ReplayPublicationError, replay
+from .system_profile import SYSTEM
 
 
 class Exit(IntEnum):
@@ -78,10 +79,15 @@ def _parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--live", action="store_true", help="acquire restricted local Linux evidence"
     )
+    mode.add_argument(
+        "--system",
+        action="store_true",
+        help="acquire volatile and restricted system/authentication evidence",
+    )
     collect.add_argument("--case", help="existing private case directory")
     collect.add_argument(
         "--interrupt-at",
-        choices=(*synthetic.SLOTS, "before-auth", *(c.slot for c in LIVE.collectors)),
+        choices=(*synthetic.SLOTS, "before-auth", *(c.slot for c in SYSTEM.collectors)),
     )
     recover = commands.add_parser(
         "recover", help="explicitly recover an acquisition transaction"
@@ -257,7 +263,7 @@ def _render(
 
 def _run(argv: Sequence[str] | None) -> Exit:
     args = _parser().parse_args(argv)
-    if args.command == "collect" and not (args.synthetic or args.live):
+    if args.command == "collect" and not (args.synthetic or args.live or args.system):
         print("linvest: collection is unavailable", file=sys.stderr)
         return Exit.UNAVAILABLE
     try:
@@ -343,10 +349,17 @@ def _case_command(args: argparse.Namespace, config: Config) -> Exit:
         "command": args.command,
         "synthetic": args.synthetic if args.command == "collect" else None,
     }
+    live_profile = (
+        SYSTEM
+        if getattr(args, "system", False)
+        else LIVE
+        if getattr(args, "live", False)
+        else None
+    )
     if args.command == "collect" and args.interrupt_at:
         slots = (
-            tuple(c.slot for c in LIVE.collectors)
-            if args.live
+            tuple(c.slot for c in live_profile.collectors)
+            if live_profile is not None
             else (*synthetic.SLOTS, "before-auth")
         )
         if args.interrupt_at not in slots:
@@ -367,14 +380,14 @@ def _case_command(args: argparse.Namespace, config: Config) -> Exit:
                 result.update(
                     asdict(persistence.recover(case, args.transaction, config.limits))
                 )
-            elif args.live:
+            elif live_profile is not None:
                 result.update(
                     asdict(
                         persistence.capture_stream(
                             case,
                             str(stage),
                             config.limits,
-                            profile=LIVE,
+                            profile=live_profile,
                             interrupt_at=args.interrupt_at,
                         )
                     )

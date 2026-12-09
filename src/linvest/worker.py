@@ -72,24 +72,78 @@ def generated(attempt: str) -> int:
     return 0
 
 
-def live(slot: str, attempt: str) -> int:
+def transfer(claim: Document, data: bytes) -> None:
+    metadata(b"A", claim)
+    for offset in range(0, len(data), 16384):
+        frame(b"D", data[offset : offset + 16384])
+    frame(b"E", b"")
+
+
+def system_scope(slot: str) -> int:
+    from . import live_sources as src
+    from . import system_journal, system_policy, system_sources
+    from .contract import Rejected
+    from .filesystem import check_platform
+    from .live_framing import encode
+
+    for scope in system_policy.SLOTS[slot]:
+        try:
+            with src.opened(
+                os.open("/", os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+            ) as root:
+                if scope == "auth-journal":
+                    check_platform()
+                    rows = system_journal.query(root)
+                else:
+                    with src.worker_view() as (_, _, fds):
+                        rows = system_sources.files(root, fds, scope)
+            data = encode(rows, magic=system_policy.MAGIC)
+            claim = system_policy.source_claim(scope, data)
+        except (Rejected, OSError, src.SourceError) as exc:
+            if isinstance(exc, OSError) and exc.errno in (
+                errno.ENOMEM,
+                errno.EMFILE,
+                errno.ENFILE,
+                errno.EAGAIN,
+            ):
+                metadata(b"T", {"status": "failed", "reason": "resource_limit"})
+                return 0
+            reason = system_sources.cause(exc)
+            if reason in ("record_limit", "byte_limit"):
+                metadata(b"T", {"status": "failed", "reason": reason})
+                return 0
+            metadata(b"S", {"scope": scope, "reasons": [reason]})
+        else:
+            if claim["usable"]:
+                transfer(claim, data)
+            metadata(b"S", {"scope": scope, "reasons": claim["issues"]})
+            del data, rows
+    metadata(b"T", {"status": "success"})
+    return 0
+
+
+def live(slot: str, attempt: str, *, expanded: bool = False) -> int:
     from . import live_sources as src
     from .contract import Rejected
     from .live_framing import encode, source_claim, unobserved
     from .live_profile import LIVE
+    from .system_profile import SYSTEM
 
-    collector = next(c for c in LIVE.collectors if c.slot == slot)
+    profile = SYSTEM if expanded else LIVE
+    collector = next(c for c in profile.collectors if c.slot == slot)
     metadata(
         b"H",
         {
             "protocol": "linvest/2",
-            "profile": LIVE.identifier,
-            "profile_version": LIVE.version,
+            "profile": profile.identifier,
+            "profile_version": profile.version,
             "collector": collector.identifier,
             "version": collector.version,
             "attempt": attempt,
         },
     )
+    if slot not in src.SCOPES:
+        return system_scope(slot)
     for scope in src.SCOPES[slot]:
         issues: set[str] = set()
         emitted = False
@@ -103,10 +157,7 @@ def live(slot: str, attempt: str) -> int:
                     data = encode(rows)
                     claim = source_claim(scope, batch, data)
                     issues.update(claim["issues"])
-                    metadata(b"A", claim)
-                    for offset in range(0, len(data), 16384):
-                        frame(b"D", data[offset : offset + 16384])
-                    frame(b"E", b"")
+                    transfer(claim, data)
                     emitted = True
                     del (
                         data,
@@ -141,6 +192,17 @@ def main(args: list[str]) -> int:
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
     restrict()
+    if len(args) == 3:
+        from .system_profile import SYSTEM
+
+        slot, attempt, identity = args
+        if (
+            identity == SYSTEM.identifier
+            and re.fullmatch("[a-f0-9]{32}", attempt)
+            and any(slot == c.slot for c in SYSTEM.collectors)
+        ):
+            return live(slot, attempt, expanded=True)
+        return 2
     if len(args) != 2:
         return 2
     slot, attempt = args

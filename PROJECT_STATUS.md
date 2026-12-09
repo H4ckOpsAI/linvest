@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M09-A and M09-A-R1 are approved and merged on main at `a0c1284`. M09-B was provisionally accepted at `b46ed81` with 512 passing tests on both interpreters.** The M09-B-R1 working tree contains the live acquisition boundary corrections and remains pending final maintainer approval. Qualification is specific to the ordinary-user Kali/ext4 environment below. [M09-B implementation and operator workflow](docs/M09B_Live_Collection.md)
+**M01–M09-B, including M09-B-R1, are approved and merged.** The maintainer authorized M09-C from clean main at `a0d12e5`, with 542 passing tests on both approved interpreters and zero skips. M09-C adds the installed `linux-system` 1.0 profile and is pending maintainer review. [M09-C implementation and qualification](docs/M09C_System_Collection.md)
 
 ## Recovery baseline and completed milestones
 
@@ -28,7 +28,6 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M09-C identity, configuration and persistence | M09-B review and separate authorization | Local accounts, privilege configuration, cron, systemd services and timers, selected SSH authorization metadata and authentication evidence. | Separate authorization |
 | 2 · M10 parsing and normalization | 05-B, 09 | Parsers for M09 with golden Linux samples, typed entities, identity and coverage propagation. Validate malformed and ambiguous data, namespace restrictions, PID reuse and supported source variants. **Linux investigation engine gate** on named test images. | 4–6 |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
 | 3 · M13 investigation reports | 11 | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
@@ -300,6 +299,45 @@ The review began on clean `review/m09b-live-collection` at `b46ed81` against app
 
 Qualification used the established private local ext4 test parent as UID 1000 on Kali Rolling 2026.4, x86-64 Linux 7.2.15+kali-amd64. Source truth and external custody remain unverified. Worker and reader deadlines remain cooperative around kernel I/O. Isolated offline build reproducibility, real power loss and quota exhaustion, hostile-kernel behavior and qualification on additional distributions remain open.
 
+## M09-C scope and acceptance
+
+The implementation and regression work is confined to supervised original-evidence
+acquisition for local accounts, privilege configuration, cron, systemd, SSH and
+authentication. `--system` selects the independently versioned installed profile.
+`--live` retains the approved volatile selection. Profile-aware verification
+and recovery rederive committed claims offline. The evidence schemas, frozen
+fixtures and dependency lock have no changes.
+[Source, framing, and operator contract](docs/M09C_System_Collection.md)
+
+The ordinary-user source run exercised nine collectors and 14 scopes on local
+ext4. The expanded capture admitted 16 artifacts with 466 framed records and
+182,794 logical and physical bytes. Scope coverage was six complete, seven
+partial, one unavailable and zero unknown. Capture took 2.457 seconds and
+verification took 0.207 seconds. Capture used 121,953 coordinator work units,
+50 checkpoint commits and a 72,445-byte peak pending file. An actual SIGINT at
+an instrumented transfer boundary returned 130. Recovery and verification
+returned 1, preserved 15 committed objects, and excluded 15,115 pending bytes.
+Repeat recovery returned `existing_synced`.
+
+| Acceptance gate | Observed result |
+|---|---|
+| CPython 3.14.10 source | 583 passed in 79.18 s, zero skips. Focused M09-C passed 41 cases on the same ext4 parent. |
+| CPython 3.11.15 installed wheel | 583 passed in 77.56 s, zero skips. Isolated imports and all 32 wheel, installed and source members matched. The installed CLI exercised expanded and volatile capture and verification, synthetic replay, and SIGINT recovery. |
+| Static and frozen contract | Ruff lint, format and security rules, strict mypy, eight fixture hashes and independent canonical payload comparison passed. |
+| Offline packaging | Lock, locked sync and dependency checks passed. Fresh offline wheel build and reinstall passed using setuptools 80.9.0 with isolation disabled due to the unavailable isolated offline cache. |
+
+The selected log files were absent in both CLI runs. The installed journal
+query executed with a read limitation and unknown visibility. Unit, process
+and cron ceilings were reached. The measured expanded run used about 93%
+of the coordinator work budget. Larger collection workloads, distribution
+qualification beyond the tested Kali host, and stronger containment and
+durability qualification remain open.
+
 ## Next actionable task
 
-The maintainer can review the M09-B-R1 working tree for final M09-B approval on the tested platform. After approval, separately authorize M09-C for bounded account and privilege configuration, cron and systemd persistence sources, selected SSH authorization metadata and authentication evidence. Require per-source coverage and byte provenance with fixtures for unavailable and sensitive inputs. M10 and M11 own parsing, identity joins and findings.
+Review M09-C against the source and installed-wheel gates. After approval,
+authorize M10 for deterministic parsing and normalization of both installed
+live profiles. Begin with an offline exact-span iterator, then add typed
+source observations, evidence references, scope and clock propagation, and
+golden samples for adverse and ambiguous input. Defer coverage-aware joins,
+detection, reporting and wider acquisition to their roadmap gates.

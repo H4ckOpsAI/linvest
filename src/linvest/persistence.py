@@ -26,7 +26,7 @@ from .contract import (
     structure,
 )
 from .filesystem import read_regular
-from .live_profile import LIVE, host_context, payload_claims
+from .live_profile import LiveProfile, host_context, payload_claims
 from .live_sources import utc
 from .original import validate_manifest
 from .reader import Snapshot, _verify_bundle
@@ -419,7 +419,7 @@ class Transaction:
             raise supervision.WorkerFailure("malformed_input") from None
         limits = state.manifest["context"]["limits"]
         artifacts = state.manifest["artifacts"]
-        if profile is LIVE:
+        if isinstance(profile, LiveProfile):
             acquired = sum(
                 c["records"]
                 for r in state.manifest["attempts"]
@@ -470,17 +470,19 @@ class Transaction:
                     ):
                         raise supervision.WorkerFailure("malformed_input")
                     capacity(length)
-                    if profile is LIVE:
+                    if isinstance(profile, LiveProfile):
                         payload.extend(data)
                     storage.write_all(fd, data, self.budget)
                     digest.update(data)
                     self.pending_peak = max(self.pending_peak, length)
                 if size is not None and length != size:
                     raise supervision.WorkerFailure("malformed_input")
-                if profile is LIVE:
+                if isinstance(profile, LiveProfile):
                     self.budget.tick(metadata["records"])
                     try:
-                        enumeration = LIVE.check_payload(metadata, payload, enumeration)
+                        enumeration = profile.check_payload(
+                            metadata, payload, enumeration
+                        )
                     except Rejected:
                         raise supervision.WorkerFailure("malformed_input") from None
                 self._stream_deadline()
@@ -514,7 +516,7 @@ class Transaction:
         manifest = dict(
             state.manifest,
             context=host_context(state.manifest["context"], metadata)
-            if profile is LIVE
+            if isinstance(profile, LiveProfile)
             else state.manifest["context"],
             attempts=[*state.manifest["attempts"][:-1], progress],
             artifacts=[*artifacts, descriptor],
@@ -611,20 +613,21 @@ class Transaction:
     def closure(self, *, historical: bool = False) -> dict[str, int]:
         manifest = self.state.manifest
         sizes = {a["sha256"]: a["length"] for a in manifest["artifacts"]}
+        profile = self.state.profile
         claims = (
             payload_claims(manifest)
-            if historical and self.state.profile is LIVE
+            if historical and isinstance(profile, LiveProfile)
             else {}
         )
         enumeration = None
         for key, size in sizes.items():
             self.budget.tick()
-            if key in claims:
+            if isinstance(profile, LiveProfile) and key in claims:
                 data = bytearray()
                 self.check_object(key, size, data.extend)
                 for claim in claims[key]:
                     self.budget.tick(claim["records"])
-                    enumeration = LIVE.check_payload(claim, data, enumeration)
+                    enumeration = profile.check_payload(claim, data, enumeration)
             else:
                 self.check_object(key, size)
         return sizes
@@ -1059,7 +1062,9 @@ def capture_stream(
                     else:
                         try:
                             terminal = supervision.supervise_stream(
-                                supervision.Assignment(collector, aid),
+                                supervision.Assignment(
+                                    collector, aid, profile_id=profile.identifier
+                                ),
                                 tx.budget,
                                 deadline,
                                 tx.admit_stream,
@@ -1082,7 +1087,7 @@ def capture_stream(
                             )
                 finally:
                     tx.budget = run_budget
-                if profile is LIVE:
+                if isinstance(profile, LiveProfile):
                     row = dict(
                         row,
                         ended_utc=utc(time.time_ns()),
