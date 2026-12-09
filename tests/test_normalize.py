@@ -9,11 +9,12 @@ import subprocess
 import time
 import tracemalloc
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from test_live import fixture_worker, tree  # noqa: F401 (fixture dependencies)
 from test_persistence import FIXTURES, STAGE, admitted, opened
-from test_system import synthetic_dispatch, system_tree  # noqa: F401
+from test_system import maximum_system, synthetic_dispatch, system_tree  # noqa: F401
 
 from linvest import cli, normalize, persistence
 from linvest.contract import (
@@ -348,7 +349,12 @@ def test_retry_publication_failure_and_retry(workspace, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "reason,expected", [("permission_denied", "unavailable"), ("", "empty")]
+    "reason,expected",
+    [
+        ("permission_denied", "unavailable"),
+        ("", "empty"),
+        ("malformed_input", "malformed"),
+    ],
 )
 def test_zero_byte_source_has_no_fabricated_support(snapshot, reason, expected):
     from linvest.normal_sources import SourceRecord
@@ -359,7 +365,10 @@ def test_zero_byte_source_has_no_fabricated_support(snapshot, reason, expected):
             SourceRecord("example", "example", Extent("s", 0, 0), reason), parser, 0
         ) == ("malformed" if not reason and not parser.lines else expected)
     assert ds.observations == []
-    assert len(ds.diagnostics) == (0 if reason else 3)
+    assert (
+        len(ds.diagnostics)
+        == {"permission_denied": 0, "": 3, "malformed_input": 5}[reason]
+    )
     assert all(
         d["reason"] == "empty_record" and d["raw_ref"] is None for d in ds.diagnostics
     )
@@ -378,3 +387,736 @@ def test_analysis_limits(snapshot, limits, code):
     art = json.loads(snapshot.manifest_bytes)["artifacts"][2]
     with pytest.raises(Rejected, match=code):
         ds.consume(art)
+
+
+def original_bytes(workspace, pub):
+    bundle = workspace / "bundles" / pub.bundle_id
+    return {
+        p.relative_to(bundle): p.read_bytes() for p in bundle.rglob("*") if p.is_file()
+    }
+
+
+@pytest.mark.parametrize(
+    "damage,code",
+    [
+        ("kind", "normalization.kind"),
+        ("extra_field", "schema.invalid"),
+        ("missing_ref", "schema.invalid"),
+        ("source_index", "normalization.source_index"),
+        ("duplicate", "normalization.observation_id"),
+        ("observation_id", "normalization.observation_id"),
+        ("source_ref", "normalization.source"),
+        ("row_ref", "reference.range"),
+        ("field_ref", "reference.range"),
+        ("field_value", "normalization.field"),
+        ("parser", "normalization.source"),
+        ("parser_digest", "normalization.binding"),
+        ("artifact_id", "normalization.binding"),
+        ("artifact_sensitivity", "normalization.binding"),
+        ("sensitivity", "schema.invalid"),
+        ("manifest", "normalization.binding"),
+    ],
+)
+def test_runtime_contract_blocks_publication(workspace, monkeypatch, damage, code):
+    build = normalize._payload
+
+    def broken(*args):
+        result = build(*args)
+        row = result["observations"][0]
+        field = row["fields"]["os_id"]
+        source = result["sources"][row["source_index"]]
+        match damage:
+            case "kind":
+                row.update(kind="host.boot", fields={"boot_id": field})
+            case "extra_field":
+                row["fields"]["other"] = field
+            case "missing_ref":
+                field["raw_ref"] = None
+            case "source_index":
+                row["source_index"] = len(result["sources"])
+            case "duplicate":
+                result["observations"].append(row)
+            case "observation_id":
+                row["observation_id"] = "0" * 64
+            case "source_ref":
+                source["payload"]["offset"] += 1
+            case "row_ref":
+                row["raw_ref"]["length"] += 1
+            case "field_ref":
+                field["raw_ref"]["artifact_id"] = "n"
+            case "field_value":
+                field["value"] = "unsubstantiated"
+            case "parser":
+                source["parser_id"] = "linux.boot"
+            case "parser_digest":
+                result["parsers"][0]["component"]["sha256"] = "0" * 64
+            case "artifact_id":
+                result["artifacts"][0]["artifact_id"] = "other"
+            case "artifact_sensitivity":
+                result["artifacts"][0]["sensitivity"] = "restricted"
+            case "sensitivity":
+                result["sensitivity"] = "synthetic"
+            case "manifest":
+                result["manifest_sha256"] = "0" * 64
+        return result
+
+    with opened(workspace) as case:
+        pub = persistence.capture(case, STAGE)
+        first = normalize.normalize(case, pub.bundle_id)
+        before = original_bytes(workspace, pub)
+        output, _ = read_dataset(workspace, first)
+        monkeypatch.setattr(normalize, "_payload", broken)
+        with pytest.raises(Rejected, match=code):
+            normalize.normalize(case, pub.bundle_id)
+    assert [p.name for p in (workspace / "analyses").iterdir()] == [first.analysis_id]
+    assert read_dataset(workspace, first)[0] == output
+    assert original_bytes(workspace, pub) == before
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "duplicate",
+        "unexpected",
+        "missing",
+        "wrong_type",
+        "bool_value",
+        "bool_offset",
+        "negative_offset",
+        "negative_length",
+        "out_of_range",
+        "no_bytes",
+        "value_reason",
+        "false_invalid",
+        "wrong_kind",
+        "wrong_value",
+        "not_a_tuple",
+    ],
+)
+def test_parser_contract_isolates_invalid_rows(
+    workspace,
+    synthetic_dispatch,  # noqa: F811
+    system_tree,  # noqa: F811
+    monkeypatch,
+    damage,
+):
+    from linvest.normal_parsers import Field
+
+    parser = PARSERS["linvest.linux-system-observations", "1", "/etc/passwd"]
+
+    def callback(raw, name):
+        good = parser.parse(raw, name)
+        if not raw.startswith(b"bad:"):
+            return good
+        field, uid, gid = good
+        match damage:
+            case "duplicate":
+                return field, uid, uid
+            case "unexpected":
+                return field, uid, replace(gid, name="other")
+            case "missing":
+                return field, uid
+            case "wrong_type":
+                gid = replace(gid, value="17")
+            case "bool_value":
+                gid = replace(gid, value=True)
+            case "bool_offset":
+                gid = replace(gid, offset=True)
+            case "negative_offset":
+                gid = replace(gid, offset=-1)
+            case "negative_length":
+                gid = replace(gid, length=-1)
+            case "out_of_range":
+                gid = replace(gid, length=len(raw))
+            case "no_bytes":
+                gid = replace(gid, length=0)
+            case "value_reason":
+                gid = replace(gid, issue="absent")
+            case "false_invalid":
+                gid = replace(gid, value=None, issue="invalid_integer")
+            case "wrong_kind":
+                return (Field("os_id", "bad", 0, 3),)
+            case "wrong_value":
+                gid = replace(gid, value=99)
+            case "not_a_tuple":
+                return list(good)
+        return field, uid, gid
+
+    (system_tree / "etc/passwd").write_bytes(
+        b"good:x:1:17::/:/bin/sh\nbad:x:1:17::/:/bin/sh\n"
+    )
+    monkeypatch.setattr(
+        normalize,
+        "PARSERS",
+        registry(
+            (set(PARSERS.values()) - {parser}) | {replace(parser, parse=callback)}
+        ),
+    )
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=SYSTEM)
+        out = normalize.normalize(case, pub.bundle_id)
+    snapshot = admitted(workspace, pub).snapshot
+    _, result = read_dataset(workspace, out)
+    obs = result["observations"]
+    assert len(obs) == 1 and obs[0]["fields"]["name"]["value"] == "good"
+    diag = [
+        d for d in result["diagnostics"] if d["source_index"] == obs[0]["source_index"]
+    ]
+    assert len(diag) == 1 and diag[0]["reason"] == "parser_contract"
+    assert bytes(snapshot.resolve(**diag[0]["raw_ref"])) == b"bad:x:1:17::/:/bin/sh"
+    assert result["sources"][diag[0]["source_index"]]["status"] == "partial"
+
+
+@pytest.mark.parametrize(
+    "failure,expected",
+    [
+        (ValueError("private error"), "parser_failed"),
+        (Rejected("private.error", "private location"), "parser_failed"),
+        (Rejected("limit.work", "private location"), "limit.work"),
+        (Rejected("limit.time", "private location"), "limit.time"),
+        (MemoryError("private memory"), "limit.memory"),
+    ],
+)
+def test_parser_failure_codes_in_cli(workspace, monkeypatch, capfd, failure, expected):
+    parser = PARSERS["fixture.static", "1.0", "fixture-static"]
+
+    def fail(raw, name):
+        raise failure
+
+    monkeypatch.setattr(
+        normalize,
+        "PARSERS",
+        registry((set(PARSERS.values()) - {parser}) | {replace(parser, parse=fail)}),
+    )
+    with opened(workspace) as case:
+        pub = persistence.capture(case, STAGE)
+    code = cli.main(
+        ["normalize", "--case", str(workspace), pub.bundle_id, "--format", "json"]
+    )
+    output = capfd.readouterr().out
+    assert "private" not in output
+    if expected == "parser_failed":
+        assert code == 0
+        _, result = read_dataset(workspace, SimpleNamespace(**json.loads(output)))
+        assert [d["reason"] for d in result["diagnostics"]] == [expected]
+        assert result["sources"][-1]["status"] == "failed"
+    else:
+        assert code == 3 and expected in output
+        assert not (workspace / "analyses").exists()
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["none", "short_lf", "short_unterminated", "growth", "truncation", "replacement"],
+)
+def test_passwd_record_boundaries(
+    workspace,
+    system_tree,  # noqa: F811
+    synthetic_dispatch,  # noqa: F811
+    monkeypatch,
+    fault,
+):
+    import errno
+
+    path = system_tree / "etc/passwd"
+    line = b"demo:x:1:2::/:/bin/sh"
+    tail = b"more:x:3:4::/:/bin/sh"
+    content = line if fault == "none" else line + b"\n" + tail
+    path.write_bytes(content)
+    inode = path.stat().st_ino
+    pread = os.pread
+    calls = 0
+
+    def read(fd, length, offset):
+        nonlocal calls
+        if os.fstat(fd).st_ino == inode:
+            calls += 1
+            if fault.startswith("short"):
+                if calls > 1:
+                    raise OSError(errno.EIO, "synthetic short read")
+                length = (
+                    len(line)
+                    + 1
+                    + (len(tail) - 2 if fault == "short_unterminated" else 0)
+                )
+            elif calls == 1 and fault == "growth":
+                with path.open("ab") as file:
+                    file.write(b"extra")
+            elif calls == 1 and fault == "truncation":
+                path.write_bytes(line + b"\n")
+            elif calls == 1 and fault == "replacement":
+                path.rename(path.with_suffix(".old"))
+                path.write_bytes(b"replacement:x:3:4::/:/bin/zsh\n")
+        return pread(fd, length, offset)
+
+    monkeypatch.setattr(os, "pread", read)
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=SYSTEM)
+        out = normalize.normalize(case, pub.bundle_id)
+    snapshot = admitted(workspace, pub).snapshot
+    _, result = read_dataset(workspace, out)
+    rows = [row for row in result["observations"] if row["kind"] == "account.local"]
+    assert [bytes(snapshot.resolve(**row["raw_ref"])) for row in rows] == [line]
+    index = rows[0]["source_index"]
+    source = result["sources"][index]
+    assert source["file_offset"] == 0 and source["open_size"] == len(content)
+    assert source["status"] == ("parsed" if fault == "none" else "partial")
+    assert source["reason"] == (
+        ""
+        if fault == "none"
+        else "read_error"
+        if fault.startswith("short")
+        else "source_changed"
+    )
+    diagnostics = [d for d in result["diagnostics"] if d["source_index"] == index]
+    if fault in ("short_unterminated", "growth", "replacement"):
+        expected = tail[:-2] if fault == "short_unterminated" else tail
+        assert len(diagnostics) == 1 and diagnostics[0]["reason"] == "incomplete_line"
+        assert bytes(snapshot.resolve(**diagnostics[0]["raw_ref"])) == expected
+    else:
+        assert not diagnostics
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_suffix_timestamp_evidence(
+    workspace,
+    system_tree,  # noqa: F811
+    synthetic_dispatch,  # noqa: F811
+    monkeypatch,
+    partial,
+):
+    import errno
+
+    from linvest.system_policy import LOG_BYTES
+
+    path = system_tree / "var/log/auth.log"
+    first = b"Dec  9 00:00:00 ambiguous\n"
+    body = b"Dec  9 01:02:03 observed"
+    prefix = b"cut"
+    content = prefix + first + body + b"x" * (LOG_BYTES - len(first) - len(body))
+    if not partial:
+        # Use the record ceiling to start after an available LF outside the retained suffix.
+        content = first * 4 + body + b"\n" + (body + b"\n") * 254 + body
+    path.write_bytes(content)
+    inode = path.stat().st_ino
+    pread = os.pread
+    calls = 0
+
+    def read(fd, length, offset):
+        nonlocal calls
+        if os.fstat(fd).st_ino == inode and partial:
+            calls += 1
+            if calls > 1:
+                raise OSError(errno.EIO, "synthetic short read")
+            length = len(first + body)
+        return pread(fd, length, offset)
+
+    monkeypatch.setattr(os, "pread", read)
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=SYSTEM)
+        out = normalize.normalize(case, pub.bundle_id)
+    snapshot = admitted(workspace, pub).snapshot
+    _, result = read_dataset(workspace, out)
+    index = next(
+        i for i, s in enumerate(result["sources"]) if s["name"] == "/var/log/auth.log"
+    )
+    source = result["sources"][index]
+    assert source["file_offset"] == (len(prefix) if partial else len(first) * 4)
+    assert source["status"] == "partial"
+    assert source["reason"] == ("read_error" if partial else "")
+    rows = [r for r in result["observations"] if r["source_index"] == index]
+    assert len(rows) == (1 if partial else 255)
+    for row in rows:
+        assert bytes(snapshot.resolve(**row["raw_ref"])) == body
+        claim = row["fields"]["local_month_day_time"]
+        assert bytes(snapshot.resolve(**claim["raw_ref"])) == b"Dec  9 01:02:03"
+    diagnostics = [d for d in result["diagnostics"] if d["source_index"] == index]
+    assert [d["reason"] for d in diagnostics] == ["incomplete_line"] * (
+        2 if partial else 1
+    )
+    assert bytes(snapshot.resolve(**diagnostics[0]["raw_ref"])) == (
+        first[:-1] if partial else body
+    )
+    if partial:
+        assert bytes(snapshot.resolve(**diagnostics[1]["raw_ref"])) == body
+
+
+@pytest.mark.parametrize("key", ["boot.id", "stat.before"])
+def test_volatile_scalar_with_acquisition_failure(
+    workspace,
+    fixture_worker,  # noqa: F811
+    monkeypatch,
+    key,
+):
+    from linvest import supervision
+    from linvest.live_framing import encode, source_claim
+    from linvest.live_profile import LIVE
+    from linvest.live_sources import Record, Value
+
+    dispatch = supervision.supervise_stream
+
+    def inject(inv, budget, deadline, admit, observe, cancelled, **settings):
+        from linvest.live_framing import spans
+
+        reasons = set()
+
+        def limited(claim, chunks):
+            frames = list(spans(b"".join(chunks)))
+            modified = [
+                Record(
+                    f.name,
+                    Value(
+                        bytes(f.data),
+                        "read_error" if f.name.rsplit("/", 1)[-1] == key else f.reason,
+                    ),
+                    f.start,
+                    f.end,
+                    f.mono,
+                    f.until,
+                )
+                for f in frames
+            ]
+            data = encode(modified)
+            claim = source_claim(claim["scope"], claim["batch"], data)
+            reasons.update(claim["issues"])
+            admit(claim, (data,))
+
+        def scope(row):
+            if reasons:
+                row["reasons"] = sorted(set(row["reasons"]) | reasons)
+                reasons.clear()
+            observe(row)
+
+        return dispatch(inv, budget, deadline, limited, scope, cancelled, **settings)
+
+    monkeypatch.setattr(supervision, "supervise_stream", inject)
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=LIVE)
+        out = normalize.normalize(case, pub.bundle_id)
+    snapshot = admitted(workspace, pub).snapshot
+    _, result = read_dataset(workspace, out)
+    index = next(
+        i
+        for i, source in enumerate(result["sources"])
+        if source["selector"] == key and source["payload"]["length"]
+    )
+    source = result["sources"][index]
+    assert source["reason"] == "read_error" and source["status"] == "partial"
+    assert not any(r["source_index"] == index for r in result["observations"])
+    diagnostic = next(r for r in result["diagnostics"] if r["source_index"] == index)
+    assert diagnostic["reason"] == "incomplete_record"
+    assert bytes(snapshot.resolve(**diagnostic["raw_ref"])) == bytes(
+        snapshot.resolve(**source["payload"])
+    )
+
+
+@pytest.mark.parametrize("journal_available", [True, False])
+def test_system_source_types_and_dispatch(
+    workspace,
+    system_tree,  # noqa: F811
+    synthetic_dispatch,  # noqa: F811
+    monkeypatch,
+    journal_available,
+):
+    from linvest import supervision
+    from linvest import system_policy as policy
+    from linvest.live_framing import encode
+    from linvest.live_sources import Record, Value
+
+    # A directory at a configured file path must remain a type mismatch.
+    passwd = system_tree / "etc/passwd"
+    passwd.unlink()
+    passwd.mkdir()
+    (system_tree / "var/log/auth.log").unlink()
+    (system_tree / "etc/systemd/system/example.service.d/other.conf").write_bytes(
+        b"Other=1"
+    )
+    stat_parser = PARSERS["fixture.static", "1.0", "fixture-static"]
+    guard = replace(
+        stat_parser,
+        identifier="guard",
+        format=policy.SOURCE_FORMAT,
+        format_version="1",
+        selectors=(
+            "/etc/cron.hourly",
+            "/etc/cron.hourly::metadata",
+            "/lib",
+            "/etc/systemd/system::unit-link",
+        ),
+        source_type="regular_file",
+        parse=forbid,
+    )
+    monkeypatch.setattr(normalize, "PARSERS", registry((*set(PARSERS.values()), guard)))
+
+    values = (
+        (Value(policy.RESULT.pack(1, 0)), Value(b"stdout\n"), Value(b"stderr\n"))
+        if journal_available
+        else (Value(b"", "permission_denied"), Value(b""), Value(b""))
+    )
+
+    def dispatch(inv, budget, deadline, admit, observe, cancelled, **settings):
+        if inv.collector.slot != "system-auth":
+            return synthetic_dispatch(
+                inv, budget, deadline, admit, observe, cancelled, **settings
+            )
+        from test_system import collect
+
+        data, claim = collect(system_tree, "auth-files")
+        admit(claim, (data,))
+        observe({"scope": "auth-files", "reasons": claim["issues"]})
+        data = encode(
+            [
+                Record(name, value, 1, 2, 1, 2)
+                for name, value in zip(
+                    ("result", "stdout", "stderr"), values, strict=True
+                )
+            ],
+            magic=policy.MAGIC,
+        )
+        claim = policy.source_claim("auth-journal", data)
+        if claim["usable"]:
+            admit(claim, (data,))
+        observe({"scope": "auth-journal", "reasons": claim["issues"]})
+        return {"status": "success"}
+
+    monkeypatch.setattr(supervision, "supervise_stream", dispatch)
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=SYSTEM)
+        out = normalize.normalize(case, pub.bundle_id)
+    snapshot = admitted(workspace, pub).snapshot
+    _, dataset = read_dataset(workspace, out)
+    assert dataset["observations"] == []
+    sources = dataset["sources"]
+    indexed = {(s["payload"]["artifact_id"], s["metadata_offset"]): s for s in sources}
+    by_selector = {s["selector"]: s for s in sources}
+    for selector, source_type, status in (
+        ("/etc/passwd", "unavailable", "unavailable"),
+        ("/var/log/auth.log", "unavailable", "unavailable"),
+        ("/var/log/secure", "regular_file", "empty"),
+        ("/etc/cron.hourly", "directory_membership", "unsupported"),
+        ("/etc/cron.hourly::metadata", "metadata_only", "unsupported"),
+        ("/etc/systemd/system::unit-link", "symlink_target", "unsupported"),
+        ("/lib", "symlink_target", "unsupported"),
+    ):
+        row = by_selector[selector]
+        assert (row["source_type"], row["status"]) == (source_type, status)
+        assert row["parser_id"] is None or selector == "/var/log/secure"
+    if journal_available:
+        for name, value in zip(("result", "stdout", "stderr"), values, strict=True):
+            row = by_selector[name]
+            assert row["source_type"] == "journal_" + name
+            assert not row["reason"]
+            assert bytes(snapshot.resolve(**row["payload"])) == value.data
+    else:
+        assert by_selector.keys().isdisjoint(("result", "stdout", "stderr"))
+        journal = next(
+            row for row in dataset["coverage"] if row["scope_id"] == "auth-journal"
+        )
+        assert journal["coverage"] == "unavailable" and not journal["has_artifact"]
+        assert "permission_denied" in journal["reasons"]
+    nested = []
+    for row in sources:
+        aid = row["payload"]["artifact_id"]
+        if row["selection"] != "member" or row["name"] != "/etc/systemd/system":
+            continue
+        assert row["source_type"] == "regular_file" and row["status"] == "unsupported"
+        assert row["selector"] == "/etc/systemd/system::member"
+        parent = indexed[aid, row["parent_metadata_offset"]]
+        assert parent["selection"] == "drop-in"
+        root = indexed[aid, parent["parent_metadata_offset"]]
+        assert root["name"] == "/etc/systemd/system" and root["name_bytes"] == 0
+
+        def name_bytes(record, artifact_id=aid):
+            return bytes(
+                snapshot.resolve(
+                    artifact_id,
+                    record["payload"]["offset"] - record["name_bytes"],
+                    record["name_bytes"],
+                )
+            )
+
+        nested.append(
+            (
+                name_bytes(parent),
+                name_bytes(row),
+                bytes(snapshot.resolve(**row["payload"])),
+            )
+        )
+    assert sorted(nested) == [
+        (b"example.service.d", b"other.conf", b"Other=1"),
+        (b"example.service.d", b"override.conf", b"[Service]\nNice=1\n"),
+    ]
+
+
+def measured_normalize(case, pub, monkeypatch, limits=DEFAULT_LIMITS, *, trace=True):
+    budget = Budget(limits)
+    measure = os.environ.get("LINVEST_MEASURE_NORMALIZE") == "1"
+    costs = {}
+    with monkeypatch.context() as patch:
+        patch.setattr(normalize, "Budget", lambda _: budget)
+        if measure:
+            for name in ("check_framing", "validate_schema", "validate_payload"):
+                function = getattr(normalize, name)
+
+                def inspect(*args, name=name, function=function):
+                    before = budget.remaining
+                    try:
+                        value = function(*args)
+                        if name == "check_framing":
+                            costs["schema_nodes"] = value
+                        return value
+                    finally:
+                        costs[name] = before - budget.remaining
+
+                patch.setattr(normalize, name, inspect)
+            if trace:
+                tracemalloc.start()
+        started = time.monotonic()
+        try:
+            result = normalize.normalize(case, pub.bundle_id, limits)
+        finally:
+            if measure:
+                elapsed = time.monotonic() - started
+                peak = tracemalloc.get_traced_memory()[1] if trace else None
+                if trace:
+                    tracemalloc.stop()
+                print(
+                    "normalization cost",
+                    limits.work - budget.remaining,
+                    costs,
+                    elapsed,
+                    peak,
+                )
+    return result
+
+
+def test_normalization_capacity(
+    workspace,
+    system_tree,  # noqa: F811
+    synthetic_dispatch,  # noqa: F811
+    monkeypatch,
+):
+    path = system_tree / "etc/passwd"
+    # Output-heavy in bytes, small in nodes. The second line individually fits.
+    long_line = b"\xc3\xa9" * 1600 + b":x:1:2::/:/bin/sh\n"
+    with opened(workspace) as case:
+        path.write_bytes(long_line * 19)
+        heavy = persistence.capture_stream(case, "b" * 32, profile=SYSTEM)
+        with pytest.raises(Rejected, match="limit.metadata"):
+            measured_normalize(case, heavy, monkeypatch, Limits(metadata_bytes=65_536))
+
+        path.write_bytes(b"a:x:1:2::/:/x\n" * 400)
+        valid = persistence.capture_stream(case, "c" * 32, profile=SYSTEM)
+        out = measured_normalize(case, valid, monkeypatch)
+        wire, result = read_dataset(workspace, out)
+        assert len(result["observations"]) == 400
+        assert 150_000 < len(wire) < DEFAULT_LIMITS.metadata_bytes
+        print("400 accounts", valid.logical_bytes, len(result["sources"]), len(wire))
+        before = original_bytes(workspace, valid)
+        for limits, reason in (
+            (Limits(metadata_bytes=96_000), "limit.metadata"),
+            (Limits(nodes=5_000), "limit.nodes"),
+            (Limits(records=438), "limit.records"),
+            (Limits(references=1_638), "limit.references"),
+            (Limits(work=36_000), "limit.work"),
+        ):
+            with pytest.raises(Rejected, match=reason):
+                measured_normalize(case, valid, monkeypatch, limits)
+
+        for count, stage in ((640, "e"), (700, "f")):
+            path.write_bytes(b"a:x:1:2::/:/x\n" * count)
+            sized = persistence.capture_stream(case, stage * 32, profile=SYSTEM)
+            print("account count", count, sized.logical_bytes)
+            if count == 640:
+                near = measured_normalize(case, sized, monkeypatch, trace=False)
+                near_wire, near_payload = read_dataset(workspace, near)
+                assert len(near_payload["observations"]) == count
+                print("near work limit output", len(near_wire))
+            else:
+                with pytest.raises(Rejected, match="limit.work"):
+                    measured_normalize(case, sized, monkeypatch, trace=False)
+
+        path.write_bytes(b"a:x:1:2::/:/x\n" * 2008)
+        large = persistence.capture_stream(case, "d" * 32, profile=SYSTEM)
+        large_before = original_bytes(workspace, large)
+        with pytest.raises(Rejected, match="limit.metadata"):
+            measured_normalize(case, large, monkeypatch)
+
+    assert {p.name for p in (workspace / "analyses").iterdir()} == {
+        out.analysis_id,
+        near.analysis_id,
+    }
+    assert read_dataset(workspace, out)[0] == wire
+    assert original_bytes(workspace, valid) == before
+    assert original_bytes(workspace, large) == large_before
+
+
+def test_maximum_system_frames(workspace, maximum_system, monkeypatch):  # noqa: F811
+    from linvest import supervision
+    from linvest import system_policy as policy
+
+    def dispatch(inv, budget, deadline, admit, observe, cancelled, **settings):
+        for scope in policy.SLOTS.get(inv.collector.slot, ()):
+            data, claim = maximum_system[scope]
+            admit(claim, (data[i : i + 16384] for i in range(0, len(data), 16384)))
+            observe({"scope": scope, "reasons": claim["issues"]})
+        if inv.collector.slot not in policy.SLOTS:
+            raise supervision.WorkerFailure("worker_failed")
+        return {"status": "success"}
+
+    monkeypatch.setattr(supervision, "supervise_stream", dispatch)
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=SYSTEM)
+        out = measured_normalize(case, pub, monkeypatch)
+    wire, result = read_dataset(workspace, out)
+    assert len(result["sources"]) == policy.MAX_NEW_RECORDS
+    assert not result["observations"]
+    print("maximum system frames", pub.logical_bytes, len(wire))
+
+
+def test_empty_original_capacity(workspace, monkeypatch):
+    from linvest import live_sources, supervision
+    from linvest import system_policy as policy
+
+    def dispatch(inv, budget, deadline, admit, observe, cancelled, **settings):
+        scopes = (
+            policy.SLOTS.get(inv.collector.slot)
+            or live_sources.SCOPES[inv.collector.slot]
+        )
+        for scope in scopes:
+            observe({"scope": scope, "reasons": ["source_absent"]})
+        return {"status": "success"}
+
+    monkeypatch.setattr(supervision, "supervise_stream", dispatch)
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=SYSTEM)
+        out = measured_normalize(case, pub, monkeypatch)
+    wire, result = read_dataset(workspace, out)
+    assert pub.logical_bytes == 0 and result["sources"] == result["observations"] == []
+    assert all(row["coverage"] == "unavailable" for row in result["coverage"])
+    print("empty original", len(wire))
+
+
+def test_schema_validation_deadline_prevents_publication(workspace, monkeypatch):
+    from linvest import contract
+
+    original_validator = contract.validator
+
+    def expire(kind):
+        if kind == "normalized":
+            budget.deadline = 0
+        return original_validator(kind)
+
+    with opened(workspace) as case:
+        pub = persistence.capture(case, STAGE)
+        prior = normalize.normalize(case, pub.bundle_id)
+        original = original_bytes(workspace, pub)
+        previous, _ = read_dataset(workspace, prior)
+        budget = Budget(DEFAULT_LIMITS)
+        monkeypatch.setattr(normalize, "Budget", lambda _: budget)
+        monkeypatch.setattr(contract, "validator", expire)
+        with pytest.raises(Rejected, match="limit.time"):
+            normalize.normalize(case, pub.bundle_id)
+    assert [p.name for p in (workspace / "analyses").iterdir()] == [prior.analysis_id]
+    assert read_dataset(workspace, prior)[0] == previous
+    assert original_bytes(workspace, pub) == original

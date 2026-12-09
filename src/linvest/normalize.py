@@ -1,6 +1,7 @@
 """Verify an original, normalize its admitted source bytes and publish separately."""
 
 from collections.abc import Iterator
+from copy import deepcopy
 from dataclasses import asdict
 from hashlib import sha256
 
@@ -10,10 +11,21 @@ from .contract import (
     Budget,
     Document,
     Limits,
+    Rejected,
     check_framing,
     decode,
     deterministic_bytes,
     require,
+    validate_schema,
+)
+from .normal_contract import (
+    ParserContract,
+    checked_fields,
+    coverage,
+    observation_id,
+    parser_descriptors,
+    selected_parser,
+    validate_payload,
 )
 from .normal_parsers import PARSERS, Field, Malformed, Parser
 from .normal_sources import Extent, SourceRecord, records
@@ -22,13 +34,15 @@ from .reader import Snapshot
 from .replay import Replay, publish
 
 
-def _segments(data: bytes, extent: Extent, lines: bool) -> Iterator[tuple[int, int]]:
+def _segments(
+    data: bytes, extent: Extent, lines: bool
+) -> Iterator[tuple[int, int, bool]]:
     start = extent.offset
     end = start + extent.length
     while start < end:
         newline = data.find(b"\n", start, end) if lines else -1
         stop = end if newline == -1 else newline
-        yield start, stop
+        yield start, stop, newline != -1
         start = stop + 1
 
 
@@ -79,17 +93,12 @@ class _Dataset:
             if field.issue in ("invalid_integer", "absent"):
                 code = "invalid_field"
         ref = self.ref(line, span)
-        identity = {
-            "manifest": self.snapshot.manifest_sha256,
-            "parser": parser.identifier,
-            "version": parser.version,
-            "kind": parser.kind,
-            "ref": ref,
-        }
         self.append(
             self.observations,
             {
-                "observation_id": sha256(deterministic_bytes(identity)).hexdigest(),
+                "observation_id": observation_id(
+                    self.snapshot.manifest_sha256, parser, ref
+                ),
                 "source_index": index,
                 "kind": parser.kind,
                 "raw_ref": ref,
@@ -113,32 +122,64 @@ class _Dataset:
         data = self.snapshot.objects[self.snapshot.artifacts[span.artifact_id].sha256]
         successes = 0
         issues: set[str] = set()
-        for start, stop in _segments(data, span, parser.lines):
+        for start, stop, terminated in _segments(data, span, parser.lines):
             self.budget.tick(1 + (stop - start) // 256)
-            # Keep an empty line's LF as evidence for the malformed record.
+            # An empty malformed line cites its delimiter rather than an EOF.
             line = Extent(span.artifact_id, start, max(1, stop - start))
-            code = ""
+            suffix_start = (
+                parser.lines and start == span.offset and bool(record.file_offset)
+            )
+            uncertain_end = (
+                parser.lines
+                and not terminated
+                and (
+                    record.reason not in ("", "malformed_input")
+                    or record.open_size is not None
+                    and (record.file_offset or 0) + span.length < record.open_size
+                )
+            )
             if stop - start > min(parser.record_bytes, self.budget.limits.string_chars):
                 code = "record_byte_limit"
-            elif parser.lines and (
-                start == span.offset
-                and record.file_offset
-                or stop == span.offset + span.length
-                and record.open_size is not None
-                and (record.file_offset or 0) + span.length < record.open_size
-            ):
+            elif suffix_start or uncertain_end and not parser.partial_tail:
                 code = "incomplete_line"
+            elif not parser.lines and record.reason:
+                code = (
+                    "malformed_input"
+                    if record.reason == "malformed_input"
+                    else "incomplete_record"
+                )
             else:
+                raw = data[start:stop]
                 try:
-                    fields = parser.parse(data[start:stop], record.name)
+                    fields = parser.parse(raw, record.name)
                 except Malformed:
-                    code = "malformed_input"
+                    code = "incomplete_line" if uncertain_end else "malformed_input"
+                except Rejected as error:
+                    if error.diagnostic.code in (
+                        "limit.work",
+                        "limit.time",
+                        "limit.records",
+                        "limit.references",
+                        "limit.metadata",
+                        "limit.nodes",
+                        "limit.memory",
+                    ):
+                        raise Rejected(error.diagnostic.code) from None
+                    code = "parser_failed"
+                except MemoryError:
+                    raise Rejected("limit.memory") from None
                 except Exception:  # noqa: BLE001 (installed parser failure boundary)
-                    # Bound failure disclosure and keep unrelated observations.
                     code = "parser_failed"
                 else:
-                    code = self.observe(parser, index, line, span, fields)
-                    successes += 1
+                    try:
+                        checked_fields(parser.kind, fields, raw)
+                    except ParserContract:
+                        code = "parser_contract"
+                    else:
+                        code = self.observe(parser, index, line, span, fields)
+                        if uncertain_end:
+                            code = "incomplete_line"
+                        successes += 1
             if code:
                 issues.add(code)
                 self.append(
@@ -149,11 +190,13 @@ class _Dataset:
                         "raw_ref": self.ref(line, span),
                     },
                 )
-        if not successes and "parser_failed" in issues:
+        if not successes and issues.intersection(("parser_failed", "parser_contract")):
             return "failed"
         if not successes and "record_byte_limit" in issues:
             return "limit"
-        if not successes and issues == {"incomplete_line"}:
+        if not successes and issues.intersection(
+            ("incomplete_line", "incomplete_record")
+        ):
             return "partial"
         if not successes:
             return "malformed"
@@ -163,27 +206,32 @@ class _Dataset:
         return "partial" if issues or record.reason or prefix_only else "parsed"
 
     def consume(self, artifact: Document) -> None:
-        fmt, version = artifact["source_format"], artifact["source_format_version"]
         for record in records(self.snapshot, artifact):
             self.budget.tick()
             self.budget.refs(1)  # The source carries its own transport extent.
-            descriptor = PARSERS.get((fmt, version, record.selector))
+            descriptor = selected_parser(artifact, record, PARSERS)
             index = len(self.sources)
-            status = (
-                self.parse(record, descriptor, index) if descriptor else "unsupported"
-            )
+            if record.source_type == "unavailable":
+                status = "unavailable"
+            elif descriptor is not None:
+                status = self.parse(record, descriptor, index)
+            else:
+                status = "unsupported"
             self.append(
                 self.sources,
                 {
-                    **asdict(record),
+                    **record.document(),
                     "parser_id": descriptor.identifier if descriptor else None,
                     "status": status,
                 },
             )
 
 
-def _payload(snapshot: Snapshot, budget: Budget) -> Document:
-    manifest = decode(snapshot.manifest_bytes, budget.phase())
+def _payload(
+    snapshot: Snapshot, budget: Budget, manifest: Document | None = None
+) -> Document:
+    if manifest is None:
+        manifest = decode(snapshot.manifest_bytes, budget.phase())
     context = manifest["context"]
     reference = snapshot.mode != "live"
     if reference:
@@ -210,7 +258,6 @@ def _payload(snapshot: Snapshot, budget: Budget) -> Document:
                 "unsupported.normalization_profile",
             )
         engine.consume(artifact)
-    acquired = {(a["attempt_id"], a["scope_id"]) for a in artifacts}
     return {
         "format": "linvest.normalized",
         "version": "1.0",
@@ -225,17 +272,8 @@ def _payload(snapshot: Snapshot, budget: Budget) -> Document:
         "capture_reasons": manifest["reasons"],
         "context": context,
         "config": asdict(budget.limits),
-        "parsers": [
-            p.descriptor()
-            for p in sorted(set(PARSERS.values()), key=lambda p: p.identifier)
-        ],
-        "coverage": [
-            {**asdict(c), "has_artifact": (c.attempt_id, c.scope_id) in acquired}
-            for c in sorted(
-                snapshot.coverage,
-                key=lambda c: (c.slot_id, c.attempt_id or "", c.scope_id),
-            )
-        ],
+        "parsers": parser_descriptors(PARSERS),
+        "coverage": coverage(snapshot, artifacts),
         "artifacts": artifacts,
         "sources": engine.sources,
         "observations": engine.observations,
@@ -253,10 +291,31 @@ def normalize(
     storage.check_case(case)
     with storage.folder(case, "bundles") as bundles:
         snapshot = verified(bundles, bundle, budget, expected_manifest_sha256)
-    payload = _payload(snapshot, budget)
-    digest = sha256(deterministic_bytes(payload)).hexdigest()
-    wire = deterministic_bytes({"payload": payload, "payload_sha256": digest})
-    check_framing(wire, budget.phase())
+    manifest = decode(snapshot.manifest_bytes, budget.phase())
+    payload = _payload(snapshot, budget, deepcopy(manifest))
+    try:
+        encoded = deterministic_bytes(payload)
+    except (TypeError, ValueError, RecursionError):
+        raise Rejected("normalization.encoding") from None
+    digest = sha256(encoded).hexdigest()
+    # Embed the exact canonical bytes that were hashed, omitting the payload LF.
+    wire = b"".join(
+        (
+            b'{"payload":',
+            memoryview(encoded)[:-1],
+            b',"payload_sha256":"',
+            digest.encode("ascii"),
+            b'"}\n',
+        )
+    )
+    del encoded
+    nodes = check_framing(wire, budget.phase())
+    validation = budget.phase()
+    validation.tick(nodes)
+    validate_schema(
+        {"payload": payload, "payload_sha256": digest}, "normalized", validation
+    )
+    validate_payload(payload, snapshot, manifest, PARSERS, validation)
     result = Replay(
         "normalized-" + storage.token(),
         snapshot.manifest_sha256,

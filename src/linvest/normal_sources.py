@@ -1,15 +1,28 @@
 """Views of installed transport records, used only after original verification."""
 
+import stat
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from . import live_sources as live
 from . import system_policy as system
-from .contract import Document, require
-from .live_framing import spans
+from .contract import Document, Rejected, require
+from .live_framing import Span, spans
 from .reader import Snapshot
 
 VOLATILE = "linvest.linux-observations"
+SOURCE_TYPES = (
+    "reference",
+    "volatile",
+    "regular_file",
+    "directory_membership",
+    "symlink_target",
+    "metadata_only",
+    "journal_result",
+    "journal_stdout",
+    "journal_stderr",
+    "unavailable",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,7 +31,7 @@ class Extent:
     offset: int
     length: int
 
-    def validate(self, snapshot: Snapshot, parent: "Extent") -> None:
+    def validate(self, snapshot: Snapshot, parent: "Extent") -> memoryview:
         require(
             self.artifact_id == parent.artifact_id
             and type(self.offset) is int
@@ -28,7 +41,7 @@ class Extent:
             and self.offset + self.length <= parent.offset + parent.length,
             "reference.range",
         )
-        snapshot.resolve(self.artifact_id, self.offset, self.length)
+        return snapshot.resolve(self.artifact_id, self.offset, self.length)
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,48 +55,138 @@ class SourceRecord:
     name_bytes: int = 0
     file_offset: int | None = None
     open_size: int | None = None
+    source_type: str = "reference"
+    selection: str | None = None
+    parent_metadata_offset: int | None = None
+
+    def document(self) -> Document:
+        result = asdict(self)
+        if self.interval is not None:
+            result["interval"] = list(self.interval)
+        return result
+
+
+def _interval(frame: Span) -> tuple[int, int, int, int]:
+    return frame.start, frame.end, frame.mono, frame.until
+
+
+def _filesystem(
+    frames: Iterator[Span],
+    aid: str,
+    source: system.Source,
+    root: str,
+    parent: int | None = None,
+) -> Iterator[SourceRecord]:
+    # Public verification has checked the frame sequence, names, stamps and
+    # extents against this same inventory and member-selection policy.
+    frame = next(frames)
+    at = frame.offset
+    namesize, file_offset, open_size = system.METADATA.unpack_from(frame.data)
+    _, _, mode, links, *_ = system.STAMP.unpack_from(frame.data, system.METADATA.size)
+    prefix = system.METADATA.size + 2 * system.STAMP.size + namesize
+    raw = frame.data[prefix:]
+    children: list[system.Source] = []
+    kind = source.kind
+    if not mode:
+        source_type = "unavailable"
+    elif stat.S_ISLNK(mode) and raw:
+        source_type = "symlink_target"
+    elif stat.S_ISDIR(mode) and kind == "legacy":
+        source_type = "metadata_only"
+        children.append(system.Source("", "unit", source.entries))
+    elif stat.S_ISDIR(mode) and source.entries:
+        source_type = (
+            "unavailable"
+            if not raw and frame.reason in live.ACCESS_FAILURES
+            else "directory_membership"
+        )
+        for name in system.members(raw, source):
+            child = system.selected(source, name)
+            if child is None:
+                raise Rejected("normalization.source")
+            children.append(child)
+    elif kind in ("metadata", "authorized-key-stat") and (
+        kind == "metadata" or stat.S_ISREG(mode)
+    ):
+        source_type = "metadata_only"
+    elif (
+        stat.S_ISREG(mode)
+        and links == 1
+        and not source.entries
+        and kind not in ("legacy", "unit-link")
+        and (raw or frame.reason in ("", "malformed_input"))
+    ):
+        source_type = "regular_file"
+    else:
+        source_type = "unavailable"
+    yield SourceRecord(
+        selector=root if parent is None else root + "::" + kind,
+        name=root,
+        payload=Extent(aid, at + prefix, len(raw)),
+        reason=frame.reason,
+        interval=_interval(frame),
+        metadata_offset=at,
+        name_bytes=namesize,
+        file_offset=file_offset,
+        open_size=open_size,
+        source_type=source_type,
+        selection=kind,
+        parent_metadata_offset=parent,
+    )
+    for child in children:
+        yield from _filesystem(frames, aid, child, root, at)
 
 
 def records(snapshot: Snapshot, artifact: Document) -> Iterator[SourceRecord]:
     aid = artifact["artifact_id"]
     data = snapshot.objects[snapshot.artifacts[aid].sha256]
     fmt = artifact["source_format"]
-    # Only public verification of the installed live profile establishes the
-    # scope, frame order, root inventory and all nested extent invariants.
-    if snapshot.mode != "live" or fmt not in (VOLATILE, system.SOURCE_FORMAT):
+    if snapshot.mode != "live":
         yield SourceRecord(
-            artifact["source"], artifact["source"], Extent(aid, 0, len(data))
+            artifact["source"],
+            artifact["source"],
+            Extent(aid, 0, len(data)),
+            "" if artifact["completeness"] == "complete" else "partial_artifact",
         )
         return
-    magic = live.MAGIC if fmt == VOLATILE else system.MAGIC
+
     scope = artifact["scope_id"]
-    roots = iter(system.INVENTORY.get(scope, ()))
-    root = ""
-    for frame in spans(data, magic=magic):
-        at, size = frame.offset, len(frame.data)
-        selector = name = frame.name
-        metadata = file_offset = open_size = None
-        namesize = 0
-        if fmt == system.SOURCE_FORMAT and name == "source":
-            metadata = at
-            namesize, file_offset, open_size = system.METADATA.unpack_from(frame.data)
-            prefix = system.METADATA.size + 2 * system.STAMP.size + namesize
-            if not namesize:
-                root = next(roots).path
-            selector = root if not namesize else "member"
-            name = root
-            at += prefix
-            size -= prefix
-        elif fmt == VOLATILE and scope == "visible" and "/" in name:
-            selector = name.split("/", 1)[1]
+    if fmt == system.SOURCE_FORMAT:
+        frames = spans(data, magic=system.MAGIC)
+        if scope == "auth-journal":
+            result_reason = ""
+            for frame in frames:
+                result_reason = (
+                    frame.reason if frame.name == "result" else result_reason
+                )
+                yield SourceRecord(
+                    frame.name,
+                    frame.name,
+                    Extent(aid, frame.offset, len(frame.data)),
+                    result_reason,
+                    _interval(frame),
+                    source_type="unavailable"
+                    if result_reason
+                    else "journal_" + frame.name,
+                    selection="journal",
+                )
+        else:
+            for source in system.INVENTORY[scope]:
+                yield from _filesystem(frames, aid, source, source.path)
+        return
+
+    require(fmt == VOLATILE, "normalization.source")
+    for frame in spans(data, magic=live.MAGIC):
+        selector = frame.name
+        if scope == "visible" and "/" in selector:
+            selector = selector.split("/", 1)[1]
         yield SourceRecord(
             selector,
-            name,
-            Extent(aid, at, size),
+            frame.name,
+            Extent(aid, frame.offset, len(frame.data)),
             frame.reason,
-            (frame.start, frame.end, frame.mono, frame.until),
-            metadata,
-            namesize,
-            file_offset,
-            open_size,
+            _interval(frame),
+            source_type="unavailable"
+            if not frame.data and frame.reason not in ("", "malformed_input")
+            else "volatile",
         )

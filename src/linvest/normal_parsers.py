@@ -9,7 +9,23 @@ from types import MappingProxyType
 from . import live_sources, system_policy
 from .contract import Document, deterministic_bytes
 from .live_framing import BOOT
-from .normal_sources import VOLATILE
+from .normal_sources import SOURCE_TYPES, VOLATILE
+
+FIELD_TYPES: dict[str, dict[str, type[str] | type[int] | None]] = {
+    "host.boot": {"boot_id": str},
+    "host.os": {"os_id": str},
+    "process.identity_candidate": {
+        "pid": int,
+        "start_ticks": str,
+        "pid_namespace": None,
+    },
+    "account.local": {"name": str, "uid": int, "gid": int},
+    "authentication.local_time": {
+        "local_month_day_time": str,
+        "year": None,
+        "timezone": None,
+    },
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,11 +137,16 @@ class Parser:
     record_bytes: int
     parse: Callable[[bytes, str], tuple[Field, ...]]
 
+    source_type: str = "reference"
+    partial_tail: bool = False
+
     def descriptor(self) -> Document:
         policy = {
             "format": self.format,
             "format_version": self.format_version,
-            "selectors": self.selectors,
+            "selectors": list(self.selectors),
+            "source_type": self.source_type,
+            "partial_tail": self.partial_tail,
             "kind": self.kind,
             "lines": self.lines,
             "record_bytes": self.record_bytes,
@@ -146,6 +167,16 @@ def registry(
     mapping = {}
     ids = set()
     for descriptor in descriptors:
+        if (
+            descriptor.source_type not in SOURCE_TYPES
+            or descriptor.source_type == "unavailable"
+            or descriptor.kind not in FIELD_TYPES
+            or not descriptor.selectors
+            or descriptor.record_bytes <= 0
+            or descriptor.partial_tail
+            and not descriptor.lines
+        ):
+            raise ValueError("invalid parser descriptor")
         if descriptor.identifier in ids:
             raise ValueError("duplicate parser")
         ids.add(descriptor.identifier)
@@ -180,6 +211,7 @@ PARSERS = registry(
             False,
             64,
             boot,
+            "volatile",
         ),
         Parser(
             "linux.stat",
@@ -191,10 +223,11 @@ PARSERS = registry(
             False,
             live_sources.SMALL,
             process,
+            "volatile",
         ),
         Parser(
             "linux.passwd",
-            "1.0",
+            "1.1",
             system_policy.SOURCE_FORMAT,
             "1",
             ("/etc/passwd",),
@@ -202,10 +235,11 @@ PARSERS = registry(
             True,
             4096,
             account,
+            "regular_file",
         ),
         Parser(
             "linux.syslog_time",
-            "1.0",
+            "1.1",
             system_policy.SOURCE_FORMAT,
             "1",
             ("/var/log/auth.log", "/var/log/secure"),
@@ -213,6 +247,8 @@ PARSERS = registry(
             True,
             4096,
             log_time,
+            "regular_file",
+            partial_tail=True,
         ),
     )
 )

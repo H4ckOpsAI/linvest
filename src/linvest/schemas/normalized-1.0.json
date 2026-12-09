@@ -56,6 +56,23 @@
         "record_bytes": {
           "type": "integer",
           "minimum": 0
+        },
+        "source_type": {
+          "enum": [
+            "reference",
+            "volatile",
+            "regular_file",
+            "directory_membership",
+            "symlink_target",
+            "metadata_only",
+            "journal_result",
+            "journal_stdout",
+            "journal_stderr",
+            "unavailable"
+          ]
+        },
+        "partial_tail": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -65,7 +82,9 @@
         "selectors",
         "kind",
         "lines",
-        "record_bytes"
+        "record_bytes",
+        "source_type",
+        "partial_tail"
       ],
       "additionalProperties": false
     },
@@ -230,6 +249,38 @@
             "unsupported",
             "limit"
           ]
+        },
+        "source_type": {
+          "enum": [
+            "reference",
+            "volatile",
+            "regular_file",
+            "directory_membership",
+            "symlink_target",
+            "metadata_only",
+            "journal_result",
+            "journal_stdout",
+            "journal_stderr",
+            "unavailable"
+          ]
+        },
+        "selection": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "parent_metadata_offset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -243,7 +294,10 @@
         "file_offset",
         "open_size",
         "parser_id",
-        "status"
+        "status",
+        "source_type",
+        "selection",
+        "parent_metadata_offset"
       ],
       "additionalProperties": false
     },
@@ -261,7 +315,9 @@
             "malformed_input",
             "parser_failed",
             "invalid_field",
-            "empty_record"
+            "empty_record",
+            "parser_contract",
+            "incomplete_record"
           ]
         },
         "raw_ref": {
@@ -308,7 +364,8 @@
       "properties": {
         "value": {
           "type": "string",
-          "maxLength": 4096
+          "maxLength": 4096,
+          "minLength": 1
         },
         "reason": {
           "type": "null"

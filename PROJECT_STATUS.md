@@ -1,6 +1,6 @@
 # Linvest project status
 
-**M01–M09 and all acquisition correction cycles are approved and merged on main at `55299a9`.** The approved baseline passed 627 cases on both CPython 3.14.10 and the CPython 3.11.15 installed wheel, with zero reported skips. The maintainer authorized M10-A only. Its implementation adds deterministic offline normalization, separate from investigation analysis. [M10-A contract and measurements](docs/M10A_Normalization_Foundation.md)
+**M01–M09 and all acquisition correction cycles are approved and merged on main at `55299a9`.** The approved baseline passed 627 cases on both CPython 3.14.10 and the CPython 3.11.15 installed wheel, with zero reported skips. The maintainer authorized M10-A only. M10-A adds deterministic offline normalization. M10-A-R1 corrects its preapproval output and source boundaries at `aa0eb0b`. [M10-A contract and measurements](docs/M10A_Normalization_Foundation.md)
 
 ## Recovery baseline and completed milestones
 
@@ -28,7 +28,7 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M10-A normalization foundation | 09 | Verified snapshot dispatch, versioned typed observations, exact reference resolution and reproducible private output. Implementation submitted for review. | Implemented |
+| 2 · M10-A normalization foundation | 09 | Verified snapshot dispatch, versioned typed observations, exact reference resolution and reproducible private output. R1 correction cycle pending maintainer acceptance. | Implemented |
 | 2 · M10-B volatile parsers | 10-A | Expand process, namespace, socket and descriptor grammars. Exercise restricted views, source races and PID reuse. | Pending |
 | 2 · M10-C system and authentication parsers | 10-B | Expand account, privilege, persistence, SSH and log grammars. Qualify variants, malformed data and unresolved identities on named images for the Linux investigation engine gate. | Pending |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
@@ -414,8 +414,56 @@ The public normalize command re-verifies complete or incomplete originals, suppo
 
 The two controlled workloads produced 3 and 98 observations in 0.207 and 0.394 seconds with 238,312 and 471,056 peak traced bytes, respectively. M14 still owns distribution, hard-I/O, containment, durability and whole-process resource qualification. M17 still owns matched scalability and competitive evaluation. [Test method and limitations](docs/M10A_Normalization_Foundation.md#measured-qualification)
 
-Final qualification on the private ext4 parent passed **650 tests** on CPython 3.14.10 source (96.59 s) and **650 tests** on the fresh CPython 3.11.15 installed wheel (100.15 s), with zero skips. All 627 baseline cases ran alongside 23 new cases. The focused run passed 23 in 4.41 s. Ruff lint, format and security rules, strict mypy (28 modules), eight original fixture checksums, independent analysis encoding, offline lock, locked sync and dependency checks passed. The pinned setuptools 80.9.0 offline build used no isolation because the isolated cache lacked the pin. All 36 packaged files matched the installed wheel and source. Independent audit-hook CLI runs produced identical 7,994-byte normalized documents on both interpreters. The compact jq payload SHA-256 matched the stored digest and the golden fixture. [Packaging procedure and artifact digest](docs/M10A_Normalization_Foundation.md#distribution-and-regression-procedure)
+Final qualification on the private ext4 parent passed **650 tests** on CPython 3.14.10 source (96.59 s) and **650 tests** on the fresh CPython 3.11.15 installed wheel (100.15 s), with zero skips. All 627 baseline cases ran alongside 23 new cases. The focused run passed 23 in 4.41 s. Ruff lint, format and security rules, strict mypy (28 modules), eight original fixture checksums, independent analysis encoding, offline lock, locked sync and dependency checks passed. The pinned setuptools 80.9.0 offline build used no isolation because the isolated cache lacked the pin. All 36 packaged files matched the installed wheel and source. Independent audit-hook CLI runs produced identical 7,994-byte normalized documents on both interpreters. The compact jq payload SHA-256 matched the stored digest and the golden fixture. The M10-A wheel SHA-256 was `fd5d503816d62d5c62d211fe9a68a454fc2a631ae5d6f8b10766ee8d4d997d5f`.
+
+### M10-A-R1 correction cycle
+
+The working branch is `review/m10a-normalization-foundation` at `aa0eb0b`,
+with approved main at `55299a9`. The maintainer authorized R1–R5 within the
+existing normalization foundation. The public Python and CLI entry points are
+the acceptance boundary.
+
+| Finding | Result |
+|---|---|
+| R1 | The publisher now requires the installed normalized schema and semantic agreement with the verified snapshot, sources, installed parsers, and field support. Corrupt candidates are rejected before a publication directory is created. |
+| R2 | LF-terminated records survive short reads. Stable no-LF EOF remains valid. Uncertain tails can support a delimited timestamp with a diagnostic. Complete account and scalar claims are withheld where their acquisition cannot establish them. |
+| R3 | Verified source type gates parser dispatch. Nested filesystem records retain exact names, parent frame offsets and the root's source policy. Unavailable journal acquisition remains in original coverage when the worker admits no artifact. |
+| R4 | Contract violations and recoverable callback exceptions produce separate diagnostic codes and preserve valid rows. Shared resource exhaustion aborts the invocation. Arbitrary callback exception text is excluded from summaries. |
+| R5 | The 640-account workload used 127,318 units. The 700-account workload exhausted shared work at schema precharge. The 2,008-account workload reached output metadata during row assembly. The 295-frame system limit fixture published. Combined maximum-frame admission exceeds normalization work at schema precharge. |
+
+Original, analysis and checkpoint contracts and the eight historical vectors
+retain their approved bytes. The single changed golden is preapproval
+`normalized.golden.json` with the corrected source representation and parser
+descriptors. The normalized Linux field vector remains identical.
+[Exact dispositions, measurements and remaining limits](docs/M10A_Normalization_Foundation.md)
+
+R1 qualification completed on the established private ext4 parent. CPython
+3.14.10 source passed **703 tests in 130.60 seconds**. Isolated CPython
+3.11.15 installed-wheel passed **703 tests in 126.19 seconds**. Both had zero
+skips. Collection confirmed all 650 baseline test IDs and 53 additions. Ruff
+lint, formatting and security rules, strict mypy on 29 modules, all eight
+historical checksums and the independent analysis and normalized payload
+comparisons passed.
+
+Offline lock, sync and dependency checks passed. The offline setuptools
+80.9.0 no-build-isolation build and offline wheel reinstall passed. All 37
+package members matched the wheel, source and installed copy. Wheel SHA-256
+`8aee1a3d0dbb45b71aaf7d1e2c5bb5b3538b7749216575db4b56d707f6180d2d`.
+Audit-hook CLI runs on both interpreters denied network and process execution
+and emitted the same private 8,451-byte golden product. The independent
+original digest matched and original bytes, identities, modes, sizes and
+file timestamps were preserved. Failure regressions checked candidate cleanup
+and prior product preservation.
+
+The 640-account case published and charged 40,632 schema units and 679
+semantic units. The 700-account case would need 137,313 cumulative units at
+schema admission. The 1,188-frame case framed 564,106 bytes in a run that
+had spent 110,554 units. Its 49,248-node schema precharge would require
+159,802 units. Both exceeded the unchanged 131,072-unit ceiling and
+published nothing. [Distribution and regression details](docs/M10A_Normalization_Foundation.md#distribution-and-regression-procedure)
 
 ## Next actionable task
 
-Maintainer review of M10-A, followed by separate authorization for M10-B and then M10-C.
+Maintainer review of M10-A-R1. M10-B requires separate authorization. Start
+with bounded volatile process, namespace, descriptor and network grammars,
+and qualify their work and output capacity before expanding parser coverage.

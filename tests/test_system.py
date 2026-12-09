@@ -982,6 +982,40 @@ def test_system_work_budget_and_explicit_recovery(
             == 1188
         )
         assert pub.logical_bytes > 3_900_000
+        # The maximum original combines all system and volatile source frames.
+        from linvest import normalize
+        from linvest.contract import DEFAULT_LIMITS, Budget
+
+        budget = Budget(DEFAULT_LIMITS)
+        monkeypatch.setattr(normalize, "Budget", lambda _: budget)
+        build = normalize._payload
+        framing = normalize.check_framing
+        counts = []
+
+        def count_rows(*args):
+            body = build(*args)
+            counts.extend(
+                len(body[name]) for name in ("sources", "observations", "diagnostics")
+            )
+            return body
+
+        def frame(wire, phase):
+            nodes = framing(wire, phase)
+            counts.extend((len(wire), nodes, DEFAULT_LIMITS.work - budget.remaining))
+            return nodes
+
+        monkeypatch.setattr(normalize, "_payload", count_rows)
+        monkeypatch.setattr(normalize, "check_framing", frame)
+        with opened(workspace) as case, pytest.raises(Rejected, match="limit.work"):
+            normalize.normalize(case, pub.bundle_id)
+        assert counts[0] == 1188 and len(counts) == 6
+        assert counts[-1] < DEFAULT_LIMITS.work < counts[-1] + counts[-2]
+        assert not (workspace / "analyses").exists()
+        assert (
+            admitted(workspace, pub).snapshot.manifest_bytes
+            == verification.snapshot.manifest_bytes
+        )
+        print("maximum combined normalization", *counts)
     print(scenario, pub.coordinator_work_units, pub.objects, pub.logical_bytes)
 
 

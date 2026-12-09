@@ -124,3 +124,12 @@ implementation remains subject to maintainer review. [System collection contract
 ## M10-A intermediate dataset under D06–D08
 
 The maintainer authorized a deterministic parsing foundation at `55299a9`. Analysis 1.0 requires correlator and ruleset identities even when no evaluation exists. The separately versioned normalized 1.0 document binds verified originals and parser policies ahead of those stages. It reuses manifest descriptors, common byte references, component identity shape, canonical serialization and private derived publication. Existing original, analysis and checkpoint interfaces retain their interpretation. The new intermediate contract is submitted for maintainer review. [M10-A contract](M10A_Normalization_Foundation.md)
+
+M10-A-R1 hardens the preapproval normalized 1.0 contract at `aa0eb0b`. The
+producer validates schema and original bindings before publication, classifies
+verified sources before dispatch and requires evidence for record boundaries.
+This corrects the normalized source and parser descriptor shapes and changes
+the preapproval normalized golden. The original, analysis and checkpoint
+contracts and historical fixtures retain their approved bytes. The maintainer
+authorized these preapproval corrections. Acceptance of the implementation
+remains pending. [M10-A contract](M10A_Normalization_Foundation.md)

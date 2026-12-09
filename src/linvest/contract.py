@@ -198,10 +198,11 @@ def _frame(
     return nodes, depth, saved_work
 
 
-def check_framing(data: bytes, budget: Budget) -> None:
+def check_framing(data: bytes, budget: Budget) -> int:
     """Apply a second set of bounds to an already decoded document."""
     require(len(data) <= budget.limits.metadata_bytes, "limit.metadata")
-    _frame(data, budget)
+    nodes, _, _ = _frame(data, budget)
+    return nodes
 
 
 def _pairs(pairs: list[tuple[str, Any]]) -> Document:
@@ -346,6 +347,14 @@ def structure(doc: Document, kind: Kind, budget: Budget) -> None:
     _admit(doc, kind, budget)
     if kind == "analysis" and isinstance(doc.get("payload"), dict):
         _admit(doc["payload"], "payload", budget)
+    validate_schema(doc, kind, budget)
+
+
+def validate_schema(
+    doc: Document,
+    kind: Literal["manifest", "analysis", "normalized"],
+    budget: Budget,
+) -> None:
     budget.tick()
     error = next(validator(kind).iter_errors(doc), None)
     if error is not None:
