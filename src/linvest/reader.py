@@ -43,6 +43,8 @@ class Snapshot:
     artifacts: Mapping[str, Acquisition]
     coverage: tuple[Coverage, ...]
 
+    mode: str = "synthetic"
+
     def resolve(self, artifact_id: str, offset: int, length: int) -> memoryview:
         """Return a read-only half-open extent. Invalid IDs/ranges raise KeyError/ValueError."""
         data = self.objects[self.artifacts[artifact_id].sha256]
@@ -164,6 +166,7 @@ def _verify_bundle(
             doc["context"]["host_id"],
             MappingProxyType(acquisitions),
             coverage,
+            doc["context"]["mode"],
         )
         return replace(result, disposition="valid_" + doc["state"], snapshot=snapshot)
     except OSError as e:

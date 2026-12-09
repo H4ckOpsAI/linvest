@@ -27,6 +27,7 @@ from . import (
 from .cli_paths import read_selected, selected_parent
 from .config import LIMIT_NAMES, Config, load_config
 from .contract import Rejected, require
+from .live_profile import LIVE
 from .replay import ReplayPublicationError, replay
 
 
@@ -70,13 +71,20 @@ def _parser() -> argparse.ArgumentParser:
         "--analysis", required=True, metavar="FILE", help="supplied analysis JSON"
     )
     collect = commands.add_parser(
-        "collect", help="capture the bundled synthetic investigation"
+        "collect", help="capture an explicitly selected installed profile"
     )
-    collect.add_argument("--synthetic", action="store_true")
+    mode = collect.add_mutually_exclusive_group()
+    mode.add_argument("--synthetic", action="store_true")
+    mode.add_argument(
+        "--live", action="store_true", help="acquire restricted local Linux evidence"
+    )
     collect.add_argument("--case", help="existing private case directory")
-    collect.add_argument("--interrupt-at", choices=(*synthetic.SLOTS, "before-auth"))
+    collect.add_argument(
+        "--interrupt-at",
+        choices=(*synthetic.SLOTS, "before-auth", *(c.slot for c in LIVE.collectors)),
+    )
     recover = commands.add_parser(
-        "recover", help="explicitly recover a synthetic transaction"
+        "recover", help="explicitly recover an acquisition transaction"
     )
     recover.add_argument("--case", required=True)
     recover.add_argument("transaction", metavar="TRANSACTION")
@@ -156,6 +164,10 @@ def _analysis_result(
 ) -> AnalysisValidation | None:
     if args.command != "analyze" or original.snapshot is None:
         return None
+    if original.snapshot.mode == "live":
+        return AnalysisValidation(
+            "unsupported", "unchecked", (Diagnostic("unsupported.live_analysis", ""),)
+        )
     try:
         data = read_selected(args.analysis, config.limits)
     except Rejected as error:
@@ -243,7 +255,7 @@ def _render(
 
 def _run(argv: Sequence[str] | None) -> Exit:
     args = _parser().parse_args(argv)
-    if args.command == "collect" and not args.synthetic:
+    if args.command == "collect" and not (args.synthetic or args.live):
         print("linvest: collection is unavailable", file=sys.stderr)
         return Exit.UNAVAILABLE
     try:
@@ -275,7 +287,7 @@ def _run(argv: Sequence[str] | None) -> Exit:
         return Exit.USAGE
 
     if args.command in ("collect", "recover", "replay"):
-        return _synthetic(args, config)
+        return _case_command(args, config)
 
     try:
         with selected_parent(args.bundle) as (parent, name):
@@ -312,9 +324,9 @@ def _write_stdout(text: str) -> None:
         pending = pending[written:]
 
 
-def _synthetic(args: argparse.Namespace, config: Config) -> Exit:
+def _case_command(args: argparse.Namespace, config: Config) -> Exit:
     if not args.case:
-        print("linvest: synthetic capture requires --case", file=sys.stderr)
+        print("linvest: capture requires --case", file=sys.stderr)
         return Exit.USAGE
     stage = (
         storage.token()
@@ -327,8 +339,17 @@ def _synthetic(args: argparse.Namespace, config: Config) -> Exit:
     result: dict[str, object] = {
         "schema_version": "1.0",
         "command": args.command,
-        "synthetic": True,
+        "synthetic": args.synthetic if args.command == "collect" else None,
     }
+    if args.command == "collect" and args.interrupt_at:
+        slots = (
+            tuple(c.slot for c in LIVE.collectors)
+            if args.live
+            else (*synthetic.SLOTS, "before-auth")
+        )
+        if args.interrupt_at not in slots:
+            print("linvest: invalid interruption slot", file=sys.stderr)
+            return Exit.USAGE
     if stage is not None:
         result["transaction"] = stage
     try:
@@ -337,10 +358,24 @@ def _synthetic(args: argparse.Namespace, config: Config) -> Exit:
             storage.case_directory(parent, name) as case,
         ):
             if args.command == "replay":
-                result.update(asdict(replay(case, args.bundle_id, config.limits)))
+                result.update(
+                    asdict(replay(case, args.bundle_id, config.limits)), synthetic=True
+                )
             elif args.command == "recover":
                 result.update(
                     asdict(persistence.recover(case, args.transaction, config.limits))
+                )
+            elif args.live:
+                result.update(
+                    asdict(
+                        persistence.capture_stream(
+                            case,
+                            str(stage),
+                            config.limits,
+                            profile=LIVE,
+                            interrupt_at=args.interrupt_at,
+                        )
+                    )
                 )
             else:
                 result.update(
@@ -360,11 +395,13 @@ def _synthetic(args: argparse.Namespace, config: Config) -> Exit:
         )
     except (OSError, Rejected, KeyboardInterrupt) as exc:
         if isinstance(exc, ReplayPublicationError):
-            result.update(asdict(exc.result))
+            result.update(asdict(exc.result), synthetic=True)
         if isinstance(exc, KeyboardInterrupt):
             code, status = "interrupted", Exit.INTERRUPTED
         elif isinstance(exc, Rejected):
             code = exc.diagnostic.code
+            if code == "unsupported.live_replay":
+                result["synthetic"] = False
             status = (
                 Exit.OPERATIONAL
                 if code.startswith(("publication.", "supervisor."))

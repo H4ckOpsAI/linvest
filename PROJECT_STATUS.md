@@ -1,6 +1,6 @@
 # Linvest project status
 
-**Checkpoint 1 is complete. The maintainer approved M01–M08 and their correction cycles at `364887d` on main. M09-A is provisionally accepted. Its M09-A-R1 corrections are in the working tree for final maintainer review.** The authorized scope is generalized acquisition infrastructure exercised with generated non-host data. Its acceptance gate is bounded multi-artifact streaming, profile-bound recovery, defensible per-scope progress, reference CLI compatibility and offline qualification on both interpreters. [M09-A contract](docs/M09A_Acquisition_Infrastructure.md)
+**M09-A and M09-A-R1 are approved and merged on main at `a0c1284`. M09-B is implemented and locally qualified in the working tree, pending maintainer review.** The approved baseline was 460 passing cases on both interpreters. The live host, process and network profile publishes verified original evidence and records coverage and interruption. Its qualification below is specific to the tested ordinary-user Kali/ext4 environment. [M09-B implementation and operator workflow](docs/M09B_Live_Collection.md)
 
 ## Recovery baseline and completed milestones
 
@@ -28,9 +28,7 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M09-A infrastructure | Approved M08-R1 and initial documentation review | Provisionally accepted at `3f6a217`. M09-A-R1 review and local ext4 qualification follow below. | Review |
-| 2 · M09-B host and volatile evidence | M09-A approval | Host/acquisition context, process and socket observations, namespace and identity context. Exercise restricted visibility, changing sources and missing identity. | Separate authorization |
-| 2 · M09-C identity, configuration and persistence | M09-B | Local accounts, privilege configuration, cron, systemd services and timers, selected SSH authorization metadata and authentication evidence. | Separate authorization |
+| 2 · M09-C identity, configuration and persistence | M09-B review and separate authorization | Local accounts, privilege configuration, cron, systemd services and timers, selected SSH authorization metadata and authentication evidence. | Separate authorization |
 | 2 · M10 parsing and normalization | 05-B, 09 | Parsers for M09 with golden Linux samples, typed entities, identity and coverage propagation. Validate malformed and ambiguous data, namespace restrictions, PID reuse and supported source variants. **Linux investigation engine gate** on named test images. | 4–6 |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
 | 3 · M13 investigation reports | 11 | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
@@ -260,6 +258,25 @@ The correction cycle began from a clean `review/m09a-acquisition-infrastructure`
 
 Qualification used UID 1000 and local ext4 under `/var/tmp/linvest-m07-4qIDSj6J` on x86-64 Linux 7.2.15+kali-amd64. Deadlines remain cooperative around synchronous I/O. Explicit recovery needs current headroom for actual staged and candidate entries and work. Recorded limits and checksums cannot demonstrate historical elapsed time or cumulative acquisition work. Real power loss, quota exhaustion, hostile-kernel behavior and broader platform qualification remain open.
 
+## M09-B implementation and local qualification
+
+The session began with a clean `main` at `a0c1284a0bef90e52c3ea62c58bc5b974222abe2`. The maintainer approved M09-A including its correction cycles at this revision. The authorized objective was operational live evidence acquisition through the installed profile, supervised workers and coordinator-owned persistence. No amendment to the accepted evidence schema or blueprint decisions was needed. The older milestone sections record their historical review states.
+
+`linux-volatile` 1.0 adds three independent collectors. It captures bounded raw observations, including denied sources, scoped process identity checks and current-network-namespace tables. Boot, namespace and capability fields start unknown. The coordinator validates the supervised host worker's framed evidence and publishes these fields in the same checkpoint as their source artifact. Recovery rechecks the historical closure and its source claims before cleanup. The case-local host token supplies no machine identity. [Source inventory, byte framing and coverage contract](docs/M09B_Live_Collection.md)
+
+| Acceptance gate | Final evidence |
+|---|---|
+| CPython 3.14.10 source suite | `LINVEST_TEST_EXT_PARENT=/var/tmp/linvest-m07-4qIDSj6J .venv/bin/pytest -q -ra` passed 512 tests in 85.94 s, zero skips. This includes all 460 approved tests and 52 M09-B cases. |
+| CPython 3.11.15 installed wheel | Fresh offline reinstall in the specified persistent py311 environment. From /tmp with PYTHONPATH unset, `python -I -m pytest -q -ra -o pythonpath= /home/kali/linvest/tests` passed 512 tests in 62.21 s, zero skips, using the same ext4 parent. All 28 linvest package members matched source, wheel and installed bytes. The isolated worker import resolved under py311/lib/python3.11/site-packages/linvest. |
+| Static checks | Ruff 0.17.6 lint, formatting and security rules on src/linvest passed. Strict mypy 1.20.2 passed for 21 source modules. |
+| Frozen contract | All eight fixture checksums passed. Independent `jq -cS .payload analysis.json` matched payload.golden.json exactly. The original fixture, evidence schemas and uv.lock have no diff. |
+| Offline environment and packaging | uv 0.11.7 offline lock and locked sync checks passed, as did dependency checks in both environments and the check after reinstall. The isolated offline build could not resolve the setuptools distribution from the surviving uv cache. The successful offline wheel build used `uv build --offline --no-build-isolation --python .venv/bin/python --wheel` with the verified, pinned setuptools 80.9.0 already installed. Wheel SHA-256 `fb2bd33e104eaaeb961f2972c0d921ed4fb661775232d499b935f80b6b1b6015`. |
+| Public operational path | Installed-wheel live collection and independent-digest verification succeeded. Three successful attempts, five complete network scopes, partial host and process scopes. A separate SIGINT during transfer returned 130, recovery and verify returned 1, and repeat recovery returned existing_synced. Synthetic collect, verify, replay and analyze returned 0. Plain collect returned 6. Live replay and analyze returned 4. |
+| Volume and resources | 32 PID entries selected, 381 framed records, 10 artifacts, 145,925 logical and unique physical bytes. Collect including publication took 1.352 s, with 25 checkpoint commits, 37,128 coordinator work units and a 72,236-byte peak pending file. The specification includes acquisition, checkpoint, publication and verification timings and measured whole-process RSS. |
+| Corrected acquisition boundary | Separate fixtures interrupt immediately before and after host admission, reject a forged host projection and forbid live-source dispatch on recovery. The actual SIGINT case excluded a 16,159-byte prefix and retained the 2,836-byte host artifact with partial coverage. |
+
+Qualification ran as UID 1000 on Kali Rolling 2026.4, Linux 7.2.15+kali-amd64, x86-64, using local ext4. Actual worker collection, a disposable child, ordinary-user access gaps and real interruption were exercised locally. PID reuse, clock and namespace changes, specific restriction scenarios and storage failures used fixtures or fault injection. Machine identity, kernel truthfulness, visibility beyond the selected mount and namespace, exact hard limits during stalled I/O, power loss, other distributions and independent security qualification remain open. [Measured results and limitations](docs/M09B_Live_Collection.md#measured-qualification)
+
 ## Next actionable task
 
-The maintainer can review M09-A-R1 for final M09-A approval. M09-B remains a separately authorized objective covering host/acquisition context, processes, sockets and relevant namespace identity, including denied and incomplete observations.
+The maintainer can review the M09-B working tree. After approval, separately authorize M09-C for bounded account and privilege configuration, cron and systemd persistence sources, selected SSH authorization metadata and authentication evidence. Require per-source coverage and byte provenance with fixtures for unavailable and sensitive inputs. M10 and M11 own parsing, identity joins and findings.

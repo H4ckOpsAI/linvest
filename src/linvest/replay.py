@@ -37,6 +37,7 @@ def replay(case: int, bundle: str, limits: Limits = DEFAULT_LIMITS) -> Replay:
     budget.tick()
     with storage.folder(case, "bundles") as bundles:
         snapshot = verified(bundles, bundle, budget)
+    require(snapshot.mode != "live", "unsupported.live_replay")
     doc = decode(snapshot.manifest_bytes, budget)
     # Match every observation, context, selector and descriptor to the pinned
     # reference, allowing only coordinator identities and effective ceilings.

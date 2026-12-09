@@ -40,7 +40,7 @@ class Profile(ABC):
     def capture_identity(self, stage: str, investigation: str) -> str:
         return "cap-" + storage.token()
 
-    def completed_context(self, context: Document) -> Document:
+    def completed_context(self, context: Document, elapsed_ns: int = 0) -> Document:
         """Both installed profiles observe a frozen synthetic epoch."""
         require(context["mode"] == "synthetic", "profile.clock")
         return dict(context, ended_utc=context["started_utc"], duration_ns=0)
@@ -365,7 +365,9 @@ GENERATED = GeneratedProfile(
 
 
 def resolve(identifier: str, version: str) -> Profile:
-    for profile in (REFERENCE, GENERATED):
+    from .live_profile import LIVE
+
+    for profile in (REFERENCE, GENERATED, LIVE):
         if (identifier, version) == (profile.identifier, profile.version):
             return profile
     raise Rejected("unsupported.profile")

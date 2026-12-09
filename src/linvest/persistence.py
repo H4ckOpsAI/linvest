@@ -26,6 +26,8 @@ from .contract import (
     structure,
 )
 from .filesystem import read_regular
+from .live_profile import LIVE, host_context, scope_for
+from .live_sources import utc
 from .original import validate_manifest
 from .reader import Snapshot, _verify_bundle
 
@@ -56,6 +58,7 @@ class Publication:
     pending_peak_bytes: int
     coordinator_work_units: int
     elapsed_ns: int
+    synthetic: bool = True
 
 
 def verified(
@@ -415,6 +418,17 @@ class Transaction:
             raise supervision.WorkerFailure("malformed_input") from None
         limits = state.manifest["context"]["limits"]
         artifacts = state.manifest["artifacts"]
+        if profile is LIVE:
+            acquired = sum(
+                c["records"]
+                for r in state.manifest["attempts"]
+                for s in r["scopes"]
+                for c in s["observed"]
+            )
+            require(
+                acquired + metadata["records"] <= limits["source_records"],
+                "limit.records",
+            )
         same = [a for a in artifacts if a["attempt_id"] == state.active]
         objects = {a["sha256"]: a["length"] for a in artifacts}
         require(
@@ -441,6 +455,7 @@ class Transaction:
         length = 0
         digest = hashlib.sha256()
         self.transfer_open = True
+        payload = bytearray()
         with storage.new_file(self.tmp, temp) as fd:
             try:
                 for data in chunks:
@@ -453,11 +468,19 @@ class Transaction:
                     ):
                         raise supervision.WorkerFailure("malformed_input")
                     capacity(length)
+                    if profile is LIVE:
+                        payload.extend(data)
                     storage.write_all(fd, data, self.budget)
                     digest.update(data)
                     self.pending_peak = max(self.pending_peak, length)
                 if size is not None and length != size:
                     raise supervision.WorkerFailure("malformed_input")
+                if profile is LIVE:
+                    self.budget.tick(metadata["records"])
+                    try:
+                        LIVE.check_payload(metadata, payload)
+                    except Rejected:
+                        raise supervision.WorkerFailure("malformed_input") from None
                 self._stream_deadline()
                 os.fsync(fd)
             except supervision.WorkerFailure:
@@ -488,6 +511,9 @@ class Transaction:
         )
         manifest = dict(
             state.manifest,
+            context=host_context(state.manifest["context"], metadata)
+            if profile is LIVE
+            else state.manifest["context"],
             attempts=[*state.manifest["attempts"][:-1], progress],
             artifacts=[*artifacts, descriptor],
         )
@@ -540,7 +566,9 @@ class Transaction:
             manifest.update(
                 state="complete",
                 reasons=[],
-                context=state.profile.completed_context(manifest["context"]),
+                context=state.profile.completed_context(
+                    manifest["context"], time.monotonic_ns() - self.entered_ns
+                ),
             )
         else:
             manifest["reasons"] = [reason]
@@ -577,11 +605,27 @@ class Transaction:
         )
         require(actual == key, "integrity.digest")
 
-    def closure(self) -> dict[str, int]:
-        sizes = {a["sha256"]: a["length"] for a in self.state.manifest["artifacts"]}
+    def closure(self, *, historical: bool = False) -> dict[str, int]:
+        manifest = self.state.manifest
+        sizes = {a["sha256"]: a["length"] for a in manifest["artifacts"]}
+        claims: dict[str, list[Document]] = {}
+        if historical and self.state.profile is LIVE:
+            attempts = {r["attempt_id"]: r for r in manifest["attempts"]}
+            for a in manifest["artifacts"]:
+                # Installed policy validation already bound this locator and index.
+                scope = scope_for(attempts[a["attempt_id"]], a["scope_id"])
+                batch = int(a["source"].rsplit("/", 1)[1])
+                claims.setdefault(a["sha256"], []).append(scope["observed"][batch])
         for key, size in sizes.items():
             self.budget.tick()
-            self.check_object(key, size)
+            if key in claims:
+                data = bytearray()
+                self.check_object(key, size, data.extend)
+                for claim in claims[key]:
+                    self.budget.tick(claim["records"])
+                    LIVE.check_payload(claim, data)
+            else:
+                self.check_object(key, size)
         return sizes
 
     def names(self, parent: int) -> set[str]:
@@ -766,6 +810,7 @@ class Transaction:
             self.pending_peak,
             budget.limits.work - budget.remaining,
             time.monotonic_ns() - self.entered_ns,
+            state.manifest["context"]["mode"] == "synthetic",
         )
 
 
@@ -847,7 +892,7 @@ def recover(case: int, stage: str, limits: Limits = DEFAULT_LIMITS) -> Publicati
         exists = _exists(tx.bundles, name)
         if exists and not previously_sealed:
             raise Rejected("publication.collision")
-        objects = tx.closure()
+        objects = tx.closure(historical=True)
         if not exists:
             if name in tx.staged_temporary:
                 tx.discard_candidate(name, objects)
@@ -982,6 +1027,7 @@ def capture_stream(
     *,
     profile: profiles.StreamProfile,
     cancelled: Callable[[], bool] = lambda: False,
+    interrupt_at: str | None = None,
 ) -> Publication:
     """Internal coordinator entry point. Callers select only installed streaming policies."""
     require(
@@ -994,7 +1040,10 @@ def capture_stream(
             for collector in registry.schedule(profile.collectors):
                 if cancelled():
                     raise KeyboardInterrupt
+                start_ns = time.monotonic_ns()
                 aid = tx.start(collector.slot)
+                if collector.slot == interrupt_at:
+                    raise KeyboardInterrupt
                 ceiling = tx.state.manifest["context"]["limits"]
                 deadline = tx.started + ceiling["attempt_duration_ns"] / 1e9
                 run_budget = tx.budget
@@ -1032,6 +1081,12 @@ def capture_stream(
                             )
                 finally:
                     tx.budget = run_budget
+                if profile is LIVE:
+                    row = dict(
+                        row,
+                        ended_utc=utc(time.time_ns()),
+                        duration_ns=time.monotonic_ns() - start_ns,
+                    )
                 statuses[collector.identifier] = row["status"]
                 tx.commit_attempt(row, active=None)
         except (Rejected, OSError) as exc:

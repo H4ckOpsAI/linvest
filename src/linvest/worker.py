@@ -1,4 +1,4 @@
-"""Private installed synthetic worker entry point. stdout is a framed pipe."""
+"""Private installed acquisition worker entry point. stdout is a framed pipe."""
 
 import json
 import os
@@ -71,6 +71,52 @@ def generated(attempt: str) -> int:
     return 0
 
 
+def live(slot: str, attempt: str) -> int:
+    from . import live_sources as src
+    from .contract import Rejected
+    from .live_framing import encode, source_claim, unobserved
+    from .live_profile import LIVE
+
+    collector = next(c for c in LIVE.collectors if c.slot == slot)
+    metadata(
+        b"H",
+        {
+            "protocol": "linvest/2",
+            "profile": LIVE.identifier,
+            "profile_version": LIVE.version,
+            "collector": collector.identifier,
+            "version": collector.version,
+            "attempt": attempt,
+        },
+    )
+    for scope in src.SCOPES[slot]:
+        issues: set[str] = set()
+        try:
+            with src.worker_view() as (root, own, fds):
+                for batch, rows in enumerate(src.batches(slot, scope, root, own, fds)):
+                    primary = rows[-1 if slot == "live-net" else 0].value
+                    if slot != "live-host" and unobserved(primary.data, primary.reason):
+                        issues.add(primary.reason)
+                        break
+                    data = encode(rows)
+                    claim = source_claim(scope, batch, data)
+                    issues.update(claim["issues"])
+                    metadata(b"A", claim)
+                    for offset in range(0, len(data), 16384):
+                        frame(b"D", data[offset : offset + 16384])
+                    frame(b"E", b"")
+        except (OSError, src.SourceError) as exc:
+            issues.add(src.cause(exc))
+        except Rejected as exc:
+            if exc.diagnostic.code != "filesystem.unsupported":
+                metadata(b"T", {"status": "failed", "reason": "read_error"})
+                return 0
+            issues.add("unsupported_source")
+        metadata(b"S", {"scope": scope, "reasons": sorted(issues)})
+    metadata(b"T", {"status": "success"})
+    return 0
+
+
 def main(args: list[str]) -> int:
     # The coordinator handles Ctrl-C and terminates the worker group itself.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -80,6 +126,10 @@ def main(args: list[str]) -> int:
     if len(args) != 2:
         return 2
     slot, attempt = args
+    if slot in ("live-host", "live-process", "live-net") and re.fullmatch(
+        "[a-f0-9]{32}", attempt
+    ):
+        return live(slot, attempt)
     if slot == "generated" and re.fullmatch("[a-f0-9]{32}", attempt):
         return generated(attempt)
     collector = next(
