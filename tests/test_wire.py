@@ -92,9 +92,12 @@ def test_framed_array_reuse_preserves_enclosing_limits_and_shared_work():
     assert decode(data, root.phase(), array) == doc
     assert before - root.remaining == full.limits.work - full.remaining - array.work + 1
 
+    enclosing = Limits(depth=4, nodes=11)
+    array = contract.FramedArray.validate(rows, Budget(enclosing))
+    assert decode(data, Budget(enclosing), array) == doc
     for limits, code in (
         (Limits(depth=3), "limit.depth"),
-        (Limits(nodes=8), "limit.nodes"),
+        (Limits(nodes=10), "limit.nodes"),
     ):
         array = contract.FramedArray.validate(rows, Budget(limits))
         with pytest.raises(Rejected, match=code):

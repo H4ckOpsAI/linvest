@@ -371,7 +371,42 @@ coverage under matched access, datasets and recovery scenarios. No evidence
 schema, frozen fixture or dependency changed. The fixed installed selectors
 and valid volatile and synthetic evidence remain compatible.
 
+### M09-C-R2 cached framing accounting
+
+At `ef90df2`, a direct checkpoint parse with an unused cache could reject a
+valid snapshot at its exact historical work ceiling. New live transactions
+cache their validated canonical plan, preserve it across commits and use
+the same applicable limits in run and attempt phases. Recovery parses
+external checkpoints without a cache. Those supported paths did not expose
+the false rejection.
+
+The historical work check now adds back the amount actually saved by framing
+reuse. The added amount is the array's full framing cost minus the one unit
+already charged to skip it. On a miss it is zero. The invocation still pays
+for all actual work, including any second pass for tighter historical framing
+limits. Only the historical comparison excludes that second pass. Focused
+tests reproduced three false rejections before the fix and passed for exact
+reuse, different wire bytes, mismatched limits, an absent matching array,
+the exact historical work ceiling and one below, and enclosing node and
+depth ceilings.
+
+The canonical system checkpoint fixture cost 848 units to parse uncached.
+Reuse charged 296 current units and restored 552 solely for the historical
+comparison. A whitespace-only plan encoding change cost 849 actual units
+with zero adjustment. The two installed live profiles produced byte-identical
+synthetic checkpoints compared with the R1 wheel.
+
+CPython 3.14.10 passed all 627 cases in 107.51 s. The isolated CPython
+3.11.15 wheel passed all 627 in 106.02 s with source imports disabled. Both
+retained the 623 R1 cases and had zero skips. Ruff lint, formatting and
+security checks, strict mypy, the eight frozen fixture hashes, canonical
+payload comparison and offline lock and environment checks passed. The
+setuptools 80.9.0 offline build and reinstall passed, all 32 packaged files
+matched source and installation, and the installed CLI verified the frozen
+bundle against its independent digest. Wheel SHA-256
+`9275de8db449b8bf7944ae8bea4944528fce9cb53a4096440793436df20bbb84`.
+
 ## Next actionable task
 
-Maintainer review of the M09-C-R1 diff and qualification results. M10 requires
+Maintainer review of the M09-C-R2 diff and qualification results. M10 requires
 separate authorization after M09-C approval.

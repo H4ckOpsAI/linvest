@@ -21,7 +21,7 @@ from .contract import (
     Limits,
     Rejected,
     check_framing,
-    decode,
+    decode_with_framing_work,
     deterministic_bytes,
     require,
     structure,
@@ -101,7 +101,7 @@ class Checkpoint:
         cls, data: bytes, stage: str, budget: Budget, plan: FramedArray | None = None
     ) -> Checkpoint:
         budget = budget.phase()
-        doc = decode(data, budget, plan)
+        doc, saved_work = decode_with_framing_work(data, budget, plan)
         require(
             type(doc.get("version")) is int and doc["version"] in (1, 2),
             "unsupported.checkpoint",
@@ -202,10 +202,7 @@ class Checkpoint:
         budget.tick()
         if isinstance(profile, profiles.StreamProfile):
             require(
-                budget.limits.work
-                - budget.remaining
-                - extra_framing_work
-                + (plan.work - 1 if plan is not None else 0)
+                budget.limits.work - budget.remaining - extra_framing_work + saved_work
                 <= limits.work,
                 "limit.work",
             )

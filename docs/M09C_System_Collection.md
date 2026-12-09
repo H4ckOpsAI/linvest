@@ -325,6 +325,9 @@ exact byte equality before using its measured node and depth contribution.
 All enclosing limits and per-document record and reference counters still
 apply. Shared work charges the initial validation and subsequent reuse. The
 per-checkpoint historical work comparison retains the full uncached cost.
+Framing reports the saved units only when it skips an exact array under
+identical limits. The historical check restores those units for that snapshot.
+If framing scans the whole snapshot, it reports zero saved units.
 Ordinary decode, hash binding, schema, semantic and profile checks still run
 on every snapshot. External checkpoints and published evidence use full
 framing. The encoder serializes the checkpoint body once and uses the same

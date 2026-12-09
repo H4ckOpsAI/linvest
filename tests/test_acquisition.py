@@ -5,6 +5,7 @@ import os
 import sys
 import time
 import tracemalloc
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,8 @@ from test_persistence import STAGE, admitted, checkpoint, opened, stage
 
 from linvest import persistence as p
 from linvest import profiles, storage, supervision
-from linvest.contract import Limits, Rejected, deterministic_bytes
+from linvest.contract import Budget, FramedArray, Limits, Rejected, deterministic_bytes
+from linvest.system_profile import SYSTEM
 
 PROFILE = profiles.GENERATED
 META = {"scope": "primary", "member": 0, "length": None, "method": "synthetic"}
@@ -712,6 +714,49 @@ def test_recovery_does_not_relax_historical_limits(workspace, field, value, erro
             p.recover(fd, STAGE)
         assert cp.read_bytes() == data
         assert not list((workspace / "bundles").iterdir())
+
+
+@pytest.mark.parametrize(
+    "match", ["exact", "different_bytes", "different_limits", "absent"]
+)
+def test_checkpoint_cached_historical_work_boundary(match):
+    case = "case-" + "1" * 32
+    current = Limits()
+
+    def snapshot(work):
+        limits = Limits(work=work)
+        manifest = SYSTEM.plan(
+            STAGE, case, SYSTEM.capture_identity(STAGE, case), limits
+        )
+        return p.Checkpoint(manifest, limits)
+
+    budget = Budget(current)
+    state = p.Checkpoint.parse(snapshot(current.work).encode(), STAGE, budget)
+    full = current.work - budget.remaining
+    rows = state.manifest["plan"] if match != "absent" else [{"unrelated": True}]
+    cache_limits = (
+        replace(current, depth=current.depth - 1)
+        if match == "different_limits"
+        else current
+    )
+    cache = FramedArray.validate(rows, Budget(cache_limits))
+
+    def wire(work):
+        data = snapshot(work).encode()
+        if match == "different_bytes":
+            assert cache.data in data
+            return data.replace(cache.data, b"[ " + cache.data[1:], 1)
+        return data
+
+    boundary = full + int(match == "different_bytes")
+    budget = Budget(current)
+    assert (
+        p.Checkpoint.parse(wire(boundary), STAGE, budget, cache).limits.work == boundary
+    )
+    saved = cache.work - 1 if match == "exact" else 0
+    assert current.work - budget.remaining == boundary - saved
+    with pytest.raises(Rejected, match="limit.work"):
+        p.Checkpoint.parse(wire(boundary - 1), STAGE, Budget(current), cache)
 
 
 def test_changed_limits_share_recovery_work_and_time(workspace, monkeypatch):

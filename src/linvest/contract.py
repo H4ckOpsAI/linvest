@@ -113,7 +113,7 @@ class FramedArray:
     def validate(cls, rows: list[Document], budget: Budget) -> FramedArray:
         data = deterministic_bytes(rows).removesuffix(b"\n")
         phase = budget.phase()
-        nodes, depth = _frame(data, phase)
+        nodes, depth, _ = _frame(data, phase)
         return cls(
             data, budget.limits, nodes, depth, phase.limits.work - phase.remaining
         )
@@ -121,10 +121,10 @@ class FramedArray:
 
 def _frame(
     data: bytes, budget: Budget, framed_array: FramedArray | None = None
-) -> tuple[int, int]:
+) -> tuple[int, int, int]:
     limits = budget.limits
     stack: list[list[int]] = []
-    pos = nodes = depth = 0
+    pos = nodes = depth = saved_work = 0
     if framed_array is not None and framed_array.limits != limits:
         framed_array = None
     while pos < len(data):
@@ -156,6 +156,7 @@ def _frame(
             nodes += framed_array.nodes
             require(nodes <= limits.nodes, "limit.nodes")
             pos += len(framed_array.data)
+            saved_work = framed_array.work - 1  # This iteration was charged.
             framed_array = None  # Reuse at most once per document.
             continue
         elif char in b"[{":
@@ -194,7 +195,7 @@ def _frame(
         nodes += 1
         require(nodes <= limits.nodes, "limit.nodes")
     require(not stack, "json.syntax")
-    return nodes, depth
+    return nodes, depth, saved_work
 
 
 def check_framing(data: bytes, budget: Budget) -> None:
@@ -214,22 +215,26 @@ def _pairs(pairs: list[tuple[str, Any]]) -> Document:
 def decode(
     data: bytes, budget: Budget, framed_array: FramedArray | None = None
 ) -> Document:
+    return decode_with_framing_work(data, budget, framed_array)[0]
+
+
+def decode_with_framing_work(
+    data: bytes, budget: Budget, framed_array: FramedArray | None = None
+) -> tuple[Document, int]:
+    """Decode and report work saved by actual framing reuse."""
     require(type(data) is bytes, "input.bytes_required")
     require(len(data) <= budget.limits.metadata_bytes, "limit.metadata")
     try:
         # Decode explicitly. json.loads(bytes) also accepts UTF-16 and UTF-32.
         decoded = data.decode("utf-8", "strict")
-        if framed_array is None:
-            _frame(data, budget)
-        else:
-            _frame(data, budget, framed_array)
+        _, _, saved_work = _frame(data, budget, framed_array)
         result = json.loads(decoded, object_pairs_hook=_pairs)
     except UnicodeError:
         raise Rejected("json.utf8") from None
     except ValueError:
         raise Rejected("json.syntax") from None
     require(isinstance(result, dict), "schema.object")
-    return cast(Document, result)
+    return cast(Document, result), saved_work
 
 
 @cache
