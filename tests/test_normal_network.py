@@ -7,6 +7,7 @@ import resource
 import time
 from collections import Counter
 from dataclasses import replace
+from itertools import product
 
 import pytest
 from test_normal_linux import NS, dispatcher, host_samples, lookup, process_samples
@@ -24,7 +25,14 @@ from linvest.contract import (
 )
 from linvest.live_profile import LIVE
 from linvest.normal_linux import Malformed
-from linvest.normal_network import fd_entries, fd_link, inet, unix
+from linvest.normal_network import (
+    TABLE_HEADER,
+    fd_entries,
+    fd_link,
+    inet,
+    table_records,
+    unix,
+)
 from linvest.normal_parsers import B3_PARSERS, FD_PATTERN, registry
 from linvest.normal_sources import VOLATILE, Extent, SourceRecord
 from linvest.replay import ReplayPublicationError
@@ -444,6 +452,179 @@ def test_headers_partial_tails_unavailable_and_ambiguous_unix(workspace, monkeyp
         ("ambiguous_record", UNIX_CORE),
     ]
     assert diagnostics["44/fd.2147483648"][0][1].endswith(b"44/fd.2147483648")
+
+
+def unix_row(inode, address=None):
+    core = UNIX_CORE.rsplit(b" ", 1)[0] + b" " + str(inode).encode()
+    return core if address is None else core + b" " + address
+
+
+@pytest.mark.parametrize(
+    ("records", "tail", "expected"),
+    [
+        pytest.param(
+            (
+                unix_row(11, b"/tmp/a"),
+                unix_row(12, b"/tmp/b"),
+                unix_row(13, b"/" + b"z" * 90),
+            ),
+            b"",
+            ("ambiguous_record", "ambiguous_record", ""),
+            id="short-filesystem-pair",
+        ),
+        pytest.param(
+            (unix_row(11, b"@a@@b"), unix_row(12), unix_row(13)),
+            b"",
+            ("ambiguous_record", "ambiguous_record", ""),
+            id="abstract-prefix-lookalike",
+        ),
+        pytest.param(
+            (unix_row(11, b"/tmp/a"), b"continuation", unix_row(13, b"/" + b"z" * 90)),
+            b"",
+            ("ambiguous_record", "ambiguous_record", ""),
+            id="embedded-lf",
+        ),
+        pytest.param(
+            (
+                unix_row(11, b"/" + b"a" * 107),
+                unix_row(12, b"@" + b"b" * 107),
+                unix_row(13),
+            ),
+            b"",
+            ("", "", ""),
+            id="maximum-addresses",
+        ),
+        pytest.param(
+            (
+                unix_row(11, b"/a"),
+                unix_row(12, b"/b"),
+                unix_row(13, b"@c"),
+                unix_row(14),
+                unix_row(15),
+            ),
+            b"",
+            ("ambiguous_record",) * 4 + ("",),
+            id="overlapping-ambiguity",
+        ),
+        pytest.param(
+            (unix_row(11, b"/a"), unix_row(12, b"\0bad"), unix_row(13)),
+            b"",
+            ("", "malformed_input", ""),
+            id="raw-nul-barrier",
+        ),
+        pytest.param(
+            (unix_row(2**64, b"/a"), unix_row(12)),
+            b"",
+            ("malformed_input", ""),
+            id="impossible-inode-prefix",
+        ),
+        pytest.param(
+            (unix_row(11, b"/\xff\t a"),),
+            b"",
+            ("",),
+            id="non-utf8",
+        ),
+        pytest.param(
+            (unix_row(11, b"/" + b"a" * 107),),
+            b"00000000: bad",
+            ("", "incomplete_line"),
+            id="truncated-next-record",
+        ),
+        pytest.param(
+            (unix_row(11, b"/abc"),),
+            b"x" * 103,
+            ("ambiguous_record", "incomplete_line"),
+            id="truncated-address-at-108",
+        ),
+        pytest.param(
+            (unix_row(11, b"/abc"),),
+            b"x" * 104,
+            ("", "incomplete_line"),
+            id="truncated-address-at-109",
+        ),
+    ],
+)
+def test_unix_record_boundary_projection(
+    workspace, monkeypatch, records, tail, expected
+):
+    data = HEADERS["unix"] + b"".join(row + b"\n" for row in records) + tail
+    source = (data, "read_error") if tail else data
+    with opened(workspace) as case:
+        pub = capture(case, monkeypatch, tables(unix=(b"net:[421]", source)))
+        original = original_bytes(workspace, pub)
+        out = normalize.normalize(case, pub.bundle_id, version="1.2")
+        repeat = normalize.normalize(case, pub.bundle_id, version="1.2")
+    wire, body = read_dataset(workspace, out)
+    assert read_dataset(workspace, repeat)[0] == wire
+    assert original_bytes(workspace, pub) == original
+    snapshot = admitted(workspace, pub).snapshot
+    index = next(
+        i for i, row in enumerate(body["sources"]) if row["selector"] == "unix"
+    )
+    row = body["sources"][index]
+    at = row["payload"]["offset"] + len(HEADERS["unix"])
+    observations = iter(r for r in body["observations"] if r["source_index"] == index)
+    diagnostics = iter(r for r in body["diagnostics"] if r["source_index"] == index)
+    lines = (*records, tail) if tail else records
+    for raw, code in zip(lines, expected, strict=True):
+        actual = next(diagnostics if code else observations)
+        assert actual["raw_ref"] == {
+            "artifact_id": row["payload"]["artifact_id"],
+            "offset": at,
+            "length": len(raw),
+        }
+        assert bytes(snapshot.resolve(**actual["raw_ref"])) == raw
+        if code:
+            assert actual["reason"] == code
+        else:
+            assert actual["kind"] == "socket.unix"
+            path = actual["fields"].get("path")
+            if path and path.get("encoding") == "latin-1":
+                assert path["value"].encode("latin-1") == b"/\xff\t a"
+                assert bytes(snapshot.resolve(**path["raw_ref"])) == b"/\xff\t a"
+        at += len(raw) + 1
+    assert next(observations, None) is next(diagnostics, None) is None
+    assert row["status"] == ("partial" if any(expected) else "parsed")
+
+
+def test_unix_rendering_can_have_identical_bytes_for_distinct_record_counts():
+    for address in (b"/tmp/a", b"@abstract", b"/\xff"):
+        next_record = unix_row(12)
+        two = unix_row(11, address) + b"\n" + next_record + b"\n"
+        one = unix_row(11, address + b"\n" + next_record) + b"\n"
+        assert two == one and len(address) + 1 + len(next_record) <= 108
+        assert [
+            code
+            for _, _, code in table_records(
+                HEADERS["unix"] + one, 0, len(HEADERS["unix"] + one), "unix", ""
+            )
+        ] == [TABLE_HEADER, "ambiguous_record", "ambiguous_record"]
+
+
+def test_unix_boundary_proof_against_complete_and_cut_renderings():
+    header = HEADERS["unix"]
+    addresses = (
+        None,
+        b"/a",
+        b"@a@@b",
+        b"/" + b"a" * 107,
+        b"/a\nfragment",
+        b"@\xff\n" + unix_row(999, b"/a"),
+    )
+    for names in product(addresses, repeat=3):
+        original = header
+        complete = set()
+        for inode, address in enumerate(names, 11):
+            row = unix_row(inode, address)
+            complete.add((len(original), len(original) + len(row)))
+            original += row + b"\n"
+        for cut in range(len(header), len(original) + 1):
+            reason = "" if cut == len(original) else "read_error"
+            records = table_records(original, 0, cut, "unix", reason)
+            assert next(records) == (0, len(header) - 1, TABLE_HEADER)
+            for start, stop, code in records:
+                if not code:
+                    assert (start, stop) in complete
 
 
 def test_unavailable_table_has_only_coverage(workspace, monkeypatch):

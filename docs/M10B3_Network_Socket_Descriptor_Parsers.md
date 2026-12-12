@@ -113,14 +113,12 @@ The kernel substitutes `@` for NUL bytes and a filesystem path can itself
 begin with `@`. Other displayed paths yield `filesystem`. Paths are
 values for offline interpretation and remain unopened.
 
-Procfs can emit unescaped LF inside the 108-byte `sun_path` window. If
-another physical line can fit in a displayed address, the affected
-boundaries receive `ambiguous_record` diagnostics and interpretation
-continues at defensible sibling boundaries. This avoids manufacturing
-extra socket rows or silently shortening an address from a possibly
-multiline rendering. Ambiguity can withhold ordinary rows as well,
-including in the live measurements below. The complete rendered bytes
-remain resolvable in the original.
+Procfs can emit unescaped LF inside a displayed address of up to 108
+bytes. The renderer emits a separate LF after the record. Where a
+captured LF can belong to either an address or a record terminator,
+affected physical spans receive `ambiguous_record` diagnostics.
+Interpretation continues at independently supported sibling boundaries.
+The complete rendered bytes remain resolvable in the original.
 [Linux Unix table renderer](https://github.com/torvalds/linux/blob/master/net/unix/af_unix.c) ·
 [Linux Unix address layout](https://github.com/torvalds/linux/blob/master/include/uapi/linux/un.h)
 
@@ -329,6 +327,115 @@ Reproduce the synthetic workloads with the private ext4
 `.venv/bin/python -m pytest -qs tests/test_normal_network.py tests/test_system.py -k 'test_normal_network or (test_system_work_budget_and_explicit_recovery and maximum)'`.
 The established B2 recheck uses
 `.venv/bin/python -m pytest -qs tests/test_normal_linux.py -k maximum_valid_process_population`.
+
+## M10-B3-R1 resource policy and Unix boundaries
+
+The review baseline `cbcbaae` accepted a `Normalization12Limits()`
+object through the Python API for explicit and automatically selected
+live 1.1. A synthetic live original reached source enumeration and
+candidate construction with 524,288 work units, 245,760 nodes and
+3,584 rows. It then rejected the candidate with `schema.invalid` at
+`config.metadata_bytes.maximum`. Explicit 1.0 followed the original
+admission budget and published at its historical limits.
+
+The CLI and Python entry points select one ceiling by version. A
+caller-supplied object is checked by numeric field against that
+ceiling before the original is opened. An excessive value produces
+`config.limit_value` with the field location. Cross-version objects
+with individually admissible values and explicit lower limits are
+accepted. The selected built-in policy establishes the budget and
+effective product configuration. Automatic version selection starts
+with the 1.1 ceiling. A verified synthetic original selects 1.0 and
+continues under the original admission budget, retaining historical
+automatic regeneration. Original verification uses the lower input
+policy and charges the same invocation work balance and deadline.
+Resource ceilings and schemas retain their approved values.
+
+An ordinary short-path pair can have the same complete byte rendering
+as one socket row whose address incorporates LF and the second row's
+entire display. This holds for filesystem-looking, abstract-looking
+and non-UTF-8 displays. Record-shaped text inside an address can
+therefore continue ambiguity into the next bounded window. Physical
+line counts describe LF-delimited spans. Normalized record counts
+include only independently supported rows under the installed grammar.
+
+The corrected projection bounds each possible continuation by the
+last reachable LF within the address limit. A raw NUL ends the window
+because the Linux renderer substitutes `@` for NUL. A candidate
+prefix with an inode above the unsigned 64-bit range cannot begin
+another address. At restricted EOF a continuation remains possible
+only if the captured address can fit in 108 bytes. This includes a
+read cutoff immediately after an LF that could be part of the address.
+The lookahead needs at most 109 address bytes plus a bounded prefix
+match. It leaves the byte projection and diagnostics in source order.
+[Linux renderer, v6.12](https://github.com/torvalds/linux/blob/v6.12/net/unix/af_unix.c#L3218-L3256) ·
+[Linux filesystem address length, v6.12](https://github.com/torvalds/linux/blob/v6.12/net/unix/af_unix.c#L341-L361)
+
+| Paired synthetic case | Review baseline | Corrected projection |
+|---|---|---|
+| Adjacent short filesystem rows | Two ambiguous spans | Two ambiguous spans |
+| Raw NUL in the middle row | Three ambiguous spans | Two supported rows and one malformed span |
+| Out-of-range inode before a valid row | Two ambiguous spans | One supported row and one malformed span |
+| Restricted cutoff immediately after an address LF | One shortened candidate | One ambiguous span |
+| Restricted continuation at 108 possible address bytes | Ambiguous first span and incomplete tail | Ambiguous first span and incomplete tail |
+| Restricted continuation at 109 possible address bytes | Ambiguous first span and incomplete tail | One supported row and incomplete tail |
+
+The independent renderer sweep enumerates 216 combinations of three
+records and tests every byte cutoff after the header. Every admitted
+span must match a complete record from the known rendering. Public
+regressions additionally resolve the exact diagnostic and observation
+bytes, retain valid records following overlapping ambiguity, and
+verify digest-bound deterministic replay and original preservation.
+Conservative ambiguity remains when bytes support multiple renderings
+or an apparent continuation could be a malformed sibling. The
+corrected first-release 1.2 registry keeps its installed component
+identifiers and observation IDs for equally supported records.
+
+### R1 workload and qualification results
+
+The source suite requalified the original dense B2 workloads, both
+dense B3 inventories with 512 selected descriptor positions, and
+the 4,292,312-byte combined original. Aggregate rows, JSON nodes and
+reference counts matched the B3 review measurements. Capture metadata
+varied between fixture realizations. Shared work differed by at most
+one unit on these matched workload shapes.
+
+| Workload on CPython 3.14.10 | Output bytes | Aggregate rows | Nodes | References | Work | Elapsed |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense volatile 1.1 | 693,520 | 1,238 | 68,237 | 3,052 | 145,412 | 1.277 s |
+| Dense combined 1.1 | 838,451 | 1,536 | 80,604 | 3,350 | 175,071 | 1.607 s |
+| Dense valid 1.2, 512 socket links | 2,210,835 | 2,880 | 217,042 | 12,758 | 453,668 | 4.450 s |
+| Dense mixed 1.2, 512 selected positions | 2,183,470 | 2,816 | 214,500 | 12,598 | 448,318 | 6.330 s |
+| Maximum-byte original 1.2 | 1,052,416 | 2,077 | 69,671 | 2,638 | 175,908 | 1.430 s |
+
+Focused qualification passed 27 cases. The full CPython 3.14.10
+source suite passed 858 in 265.26 seconds. The isolated CPython 3.11.15
+installed wheel passed 858 in 274.55 seconds with source pythonpath
+disabled. Both full runs had zero skips, preserving all 832 baseline
+cases and adding 26. The wheel requalified the same row, node and
+reference counts and used 453,669, 448,318 and 175,908 work units on
+the dense valid, dense mixed and maximum-byte 1.2 cases, respectively.
+Ruff lint, format and security rules and strict
+mypy passed. Six installed schemas and eight historical frozen
+checksums passed with the independent canonical analysis comparison.
+The offline lock, existing environments and dependency checks passed.
+Pinned setuptools 80.9.0 built the wheel offline and all 41 members
+matched the wheel, source and installation. Wheel SHA-256
+`91a935a72a1ca2c846e719bdb8ad52027a520b8f4348468869409cf04e9136a4`.
+
+One passive ordinary-user `linux-volatile` original in the established
+Kali ext4 environment provided a matched comparison. Kernel and
+Python denials covered network and process execution during
+normalization. The review baseline and both corrected interpreters
+produced identical 1.2 bytes, with 486 established Unix records and
+634 ambiguity diagnostics across 1,120 physical data lines. The
+1,125,826-byte product used 235,594 work units, 112,255 nodes and
+7,095 references. Corrected source and wheel runs took 2.551 and
+2.832 seconds at 41,296 and 41,932 KiB peak RSS, respectively. The
+same original regenerated byte-identical 1.0 and 1.1 products against
+approved main `a416cdc`. Independent `jq -cS` canonical encoding
+matched each payload digest and envelope. Original bytes and file
+metadata were preserved.
 
 ## M10-C boundary
 

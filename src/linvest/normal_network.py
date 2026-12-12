@@ -80,6 +80,30 @@ def _header(raw: bytes, selector: str) -> bool:
     )
 
 
+def _unix_continuation(
+    data: bytes, start: int, newline: int, end: int, restricted: bool
+) -> int:
+    """Find the last supported endpoint of a possible LF-bearing address."""
+    prefix = _UNIX_PREFIX.match(data, start, min(newline, start + RECORD_BYTES))
+    if (
+        prefix is None
+        or prefix.end() == newline
+        or data[prefix.end()] not in b" \t"
+        or int(prefix[5]) >= 2**64
+    ):
+        return -1
+    address = prefix.end() + 1
+    limit = min(end, address + UNIX_PATH_BYTES + 1)
+    # The renderer substitutes @ for every NUL. An observed NUL prevents
+    # any legal address from crossing it, even inside the length bound.
+    nul = data.find(b"\0", address, limit)
+    if nul >= 0:
+        limit = nul
+    if restricted and limit == end and end <= address + UNIX_PATH_BYTES:
+        return end
+    return data.rfind(b"\n", newline + 1, limit)
+
+
 def table_records(
     data: bytes, start: int, end: int, selector: str, reason: str
 ) -> Iterable[tuple[int, int, str]]:
@@ -109,18 +133,13 @@ def table_records(
             return
         code = "" if newline > start else "malformed_input"
         if selector == "unix":
-            # A rendered Unix address can contain LF. If another physical
-            # line fits in that address, neither boundary is reliable.
-            prior = ambiguous_until
-            prefix = _UNIX_PREFIX.match(data, start, min(newline, start + RECORD_BYTES))
-            if prefix and prefix.end() < newline and data[prefix.end()] in b" \t":
-                last = min(end, prefix.end() + UNIX_PATH_BYTES + 2)
-                if newline + 1 < last:
-                    following = data.find(b"\n", newline + 1, last)
-                    if following >= 0 or reason and last == end:
-                        ambiguous_until = max(prior, last - 1)
-                        code = "ambiguous_record"
-            if newline <= prior:
+            # A row-shaped continuation can also begin a separate address
+            # in an alternate segmentation, so preserve overlapping ambiguity.
+            ambiguous_until = max(
+                ambiguous_until,
+                _unix_continuation(data, start, newline, end, bool(reason)),
+            )
+            if newline <= ambiguous_until:
                 code = "ambiguous_record"
         yield start, max(start + 1, newline), code
         start = newline + 1

@@ -2,11 +2,12 @@
 
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, fields, replace
 from hashlib import sha256
 
 from . import storage, synthetic
 from .contract import (
+    DEFAULT_LIMITS,
     Budget,
     Document,
     Limits,
@@ -462,6 +463,16 @@ _NORMALIZATION_LIMITS = NormalizationLimits()
 _NORMALIZATION_12_LIMITS = Normalization12Limits()
 
 
+def normalization_ceiling(version: str | None) -> Limits:
+    """Select the policy shared by the CLI and Python entry point."""
+    if version == "1.0":
+        return DEFAULT_LIMITS
+    if version == "1.2":
+        return _NORMALIZATION_12_LIMITS
+    require(version in (None, "1.1"), "unsupported.normalized_version")
+    return _NORMALIZATION_LIMITS
+
+
 def normalize(
     case: int,
     bundle: str,
@@ -470,9 +481,18 @@ def normalize(
     *,
     version: str | None = None,
 ) -> Replay:
-    require(version in (None, "1.0", "1.1", "1.2"), "unsupported.normalized_version")
+    ceiling = normalization_ceiling(version)
     if limits is None:
-        limits = _NORMALIZATION_12_LIMITS if version == "1.2" else _NORMALIZATION_LIMITS
+        limits = ceiling
+    else:
+        # Validate numeric values against the selected policy constructor.
+        # Original verification then derives bounds from that trusted policy.
+        try:
+            limits = replace(
+                ceiling, **{f.name: getattr(limits, f.name) for f in fields(Limits)}
+            )
+        except ValueError as error:
+            raise Rejected("config.limit_value", str(error)) from None
     budget = Budget(limits)
     input_limits = limits.for_original()
     input_budget = (
@@ -483,6 +503,8 @@ def normalize(
         snapshot = verified(bundles, bundle, input_budget, expected_manifest_sha256)
     version = version or ("1.1" if snapshot.mode == "live" else "1.0")
     if version == "1.0":
+        # Automatic synthetic normalization keeps the historical v1.0
+        # policy and the work already charged under original admission.
         budget = input_budget
     manifest = decode(snapshot.manifest_bytes, budget.phase())
     sources = _sources(snapshot, manifest, budget.phase(), version)

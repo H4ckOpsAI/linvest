@@ -10,7 +10,7 @@ import subprocess
 import time
 import tracemalloc
 from collections import Counter
-from dataclasses import replace
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 
 import pytest
@@ -23,6 +23,8 @@ from linvest.contract import (
     DEFAULT_LIMITS,
     Budget,
     Limits,
+    Normalization12Limits,
+    NormalizationLimits,
     Rejected,
     check_canonical_values,
     check_framing,
@@ -297,6 +299,138 @@ def test_normalize_cli_limit_is_bounded_and_bound_to_payload(workspace, capfd):
     assert cli.main([*command, "--limit-work", "11000"]) == cli.Exit.COMPLETE
     output = SimpleNamespace(**json.loads(capfd.readouterr().out))
     assert read_dataset(workspace, output)[1]["config"]["work"] == 11000
+
+
+@pytest.mark.parametrize(
+    ("version", "policy", "field"),
+    [
+        ("1.0", NormalizationLimits(), "nodes"),
+        ("1.0", Normalization12Limits(), "metadata_bytes"),
+        ("1.1", Normalization12Limits(), "metadata_bytes"),
+        (
+            "1.1",
+            Normalization12Limits(
+                **(asdict(NormalizationLimits()) | {"work": 196_609})
+            ),
+            "work",
+        ),
+        (None, Normalization12Limits(), "metadata_bytes"),
+    ],
+)
+def test_cross_version_policy_rejected_before_opening_original(
+    monkeypatch, version, policy, field
+):
+    monkeypatch.setattr(normalize.storage, "check_case", forbid)
+    with pytest.raises(Rejected, match="config.limit_value") as error:
+        normalize.normalize(-1, "unopened", policy, version=version)
+    assert error.value.diagnostic.location == field
+
+
+@pytest.mark.parametrize(
+    ("version", "policy", "effective_version", "effective"),
+    [
+        (
+            "1.0",
+            Normalization12Limits(**asdict(Limits(work=30_000))),
+            "1.0",
+            Limits(work=30_000),
+        ),
+        ("1.1", Limits(work=30_000), "1.1", Limits(work=30_000)),
+        (
+            "1.2",
+            Normalization12Limits(work=410_000, seconds=8),
+            "1.2",
+            Normalization12Limits(work=410_000, seconds=8),
+        ),
+        (
+            "1.2",
+            NormalizationLimits(work=30_000, nodes=90_000),
+            "1.2",
+            NormalizationLimits(work=30_000, nodes=90_000),
+        ),
+        (None, NormalizationLimits(nodes=90_000), "1.0", Limits()),
+    ],
+)
+def test_policy_binding_and_original_share_one_ledger(
+    workspace, monkeypatch, version, policy, effective_version, effective
+):
+    verify = normalize.verified
+    build = normalize._payload
+    admission = []
+
+    def inspect_verification(bundles, bundle, budget, digest):
+        assert asdict(budget.limits) == asdict(policy.for_original())
+        before = budget.remaining
+        snapshot = verify(bundles, bundle, budget, digest)
+        assert budget.remaining < before
+        admission.append(budget)
+        return snapshot
+
+    def inspect_candidate(snapshot, budget, *args):
+        (original,) = admission
+        assert asdict(budget.limits) == asdict(effective)
+        assert budget.deadline == original.deadline
+        if effective_version == "1.0":
+            assert budget is original
+        else:
+            assert budget is original.parent
+            assert (
+                budget.limits.work - budget.remaining
+                >= original.limits.work - original.remaining
+            )
+        return build(snapshot, budget, *args)
+
+    monkeypatch.setattr(normalize, "verified", inspect_verification)
+    monkeypatch.setattr(normalize, "_payload", inspect_candidate)
+    with opened(workspace) as case:
+        pub = persistence.capture(case, STAGE)
+        out = normalize.normalize(case, pub.bundle_id, policy, version=version)
+    _, body = read_dataset(workspace, out)
+    assert body["version"] == effective_version
+    assert body["config"] == asdict(effective)
+
+
+@pytest.mark.parametrize(
+    ("version", "ceiling"),
+    [
+        ("1.0", Limits()),
+        ("1.1", NormalizationLimits()),
+        ("1.2", Normalization12Limits()),
+    ],
+)
+def test_cli_and_api_policy_boundaries_and_regeneration(
+    workspace, capfd, version, ceiling
+):
+    with opened(workspace) as case:
+        pub = persistence.capture(case, STAGE)
+        api = normalize.normalize(
+            case,
+            pub.bundle_id,
+            Normalization12Limits(**asdict(ceiling)),
+            version=version,
+        )
+        default = normalize.normalize(case, pub.bundle_id, version=version)
+    original = original_bytes(workspace, pub)
+    command = [
+        "normalize",
+        "--case",
+        str(workspace),
+        pub.bundle_id,
+        "--format",
+        "json",
+        "--normalized-version",
+        version,
+    ]
+    assert cli.main([*command, "--limit-work", str(ceiling.work + 1)]) == cli.Exit.USAGE
+    assert "config.limit_value" in capfd.readouterr().err
+    assert cli.main([*command, "--limit-work", str(ceiling.work)]) == cli.Exit.COMPLETE
+    published = SimpleNamespace(**json.loads(capfd.readouterr().out))
+    assert (
+        read_dataset(workspace, api)[0]
+        == read_dataset(workspace, default)[0]
+        == read_dataset(workspace, published)[0]
+    )
+    assert original_bytes(workspace, pub) == original
 
 
 def test_volatile_spans(workspace, fixture_worker):  # noqa: F811

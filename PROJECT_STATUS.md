@@ -3,8 +3,9 @@
 **M01–M09, M10-A, M10-B1 and M10-B2 including R1 are approved on main at
 `a416cdc`.** The approved baseline passed 781 cases on CPython 3.14.10
 and the isolated CPython 3.11.15 installed wheel, with zero skips.
-The maintainer authorized M10-B3 on that revision. The working tree
-contains the B3 implementation and qualification for review.
+The maintainer authorized M10-B3 on that revision. The B3 review
+baseline is `cbcbaae` on `review/m10b3-network-socket-descriptor`.
+The working tree contains the focused M10-B3-R1 review corrections.
 
 ## Recovery baseline and completed milestones
 
@@ -626,9 +627,43 @@ in 477.33 seconds. The isolated CPython 3.11.15 installed wheel passed
 zero skips and preserved all 781 baseline cases.
 [B3 specification, implementation and qualification](docs/M10B3_Network_Socket_Descriptor_Parsers.md)
 
+## M10-B3-R1 resource-policy and Unix boundary corrections
+
+The review reproduced live normalized 1.1 using 1.2 ceilings through
+the Python API until late schema rejection. The corrected API and CLI
+use the same version ceilings. Incompatible numeric values reject
+before original admission, while approved lower values carry through
+to the product. Original verification retains its input limits and
+shares invocation work and time. Verified synthetic automatic
+regeneration retains its 1.0 policy.
+
+Unix boundary qualification confirmed that the short adjacent-row
+ambiguity is inherent in the installed rendering. The corrected
+bounded window stops at raw NUL, excludes impossible inode prefixes,
+and accounts for an acquisition cutoff exactly at a possible address
+LF. It retains independently recoverable siblings and stops treating
+an overlength unfinished suffix as an address. The focused suite
+passed 27 cases, including 26 additions to the 832-case baseline and
+one existing mixed table case. The CPython 3.14.10 source suite passed
+858 cases in 265.26 seconds and the isolated CPython 3.11.15 installed
+wheel passed 858 in 274.55 seconds with source pythonpath disabled.
+Both had zero skips. Dense valid 1.2 requalified 800 socket
+rows and 512 socket links with 217,042 nodes, 12,758 references and
+453,668 work units. The maximum-byte original used 175,908 work
+units. Both workloads retained their aggregate row and reference
+counts. Static, installed-schema, frozen-fixture and offline package
+checks passed.
+
+A paired passive Kali ext4 capture produced identical 1.2 bytes on
+`cbcbaae` and both corrected interpreters under network and process
+execution denial. The product established 486 Unix records from
+1,120 physical data lines and recorded 634 ambiguity diagnostics.
+Explicit normalized 1.0 and 1.1 regenerated the `a416cdc` bytes.
+Original bytes and file metadata were preserved.
+[R1 contract, paired cases and qualification](docs/M10B3_Network_Socket_Descriptor_Parsers.md#m10-b3-r1-resource-policy-and-unix-boundaries)
+
 ## Next actionable task
 
-Maintainer review of M10-B3, including the measured 1.2 resource policy
-and the Unix display ambiguity disposition. After approval and separate
-authorization, M10-C can extend installed system and authentication
-grammars with combined-workload qualification.
+Maintainer review of M10-B3-R1 and the outstanding B3 approval.
+After approval and separate authorization, M10-C can extend installed
+system and authentication grammars with combined-workload qualification.
