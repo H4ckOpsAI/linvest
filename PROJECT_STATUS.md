@@ -701,7 +701,37 @@ the cooperative ten-second deadline. Peak traced allocations were
 measured separately with instrumentation. Further distribution
 qualification and M11 correlation and evaluation budgets are open.
 
+## M10-C-R1 journal and configuration boundary corrections
+
+The maintainer authorized the focused review on
+`review/m10c-system-authentication` at `e465d14`. The installed journal
+verifier admits no stream payload when the result has an acquisition
+reason. Confirmed partial results carry a result payload and separate
+flags, and their usable LF-terminated stdout already normalizes. Journal
+production code retains that contract. The sudoers and SSH lexical
+correction rejects raw NUL across comment boundaries, keeps clean comments
+outside the declaration projection, and preserves separately framed valid
+sudoers siblings after a comment or escaped terminal backslash.
+[Correction contract and evidence](docs/M10C_System_Authentication_Parsers.md#m10-c-r1-journal-and-lexical-boundary-review)
+
+The final source suite passed **901 cases in 454.00 s** on CPython
+3.14.10. The isolated CPython 3.11.15 installed-wheel suite passed **901
+cases in 469.67 s**. Both had zero skips, with all 881 baseline test IDs
+retained and 20 added. Ruff, strict mypy, seven installed schemas, eight
+frozen checksums, independent canonical encoding, offline lock and
+dependency checks, and offline wheel build and reinstall passed. The
+44 installed files matched the wheel and source.
+
+Matched replay under network and process-execution denial preserved the
+original content and metadata and regenerated normalized 1.0, 1.1 and 1.2
+byte for byte against `e465d14`. The 1.3 journal projection matched on
+the mixed case. The matched dense 1.3 product stayed byte-identical at
+3,504,456 bytes and 710,833 work units. Both full suites requalified the
+4,292,312-byte maximum original at 251,972 work units under 1.3. The
+derived and original ceilings are the established policies. Effective
+configuration and correlation remain downstream work.
+
 ## Next actionable task
 
-Maintainer review of the qualified M10-C change. M11 requires separate
-maintainer authorization.
+Maintainer review of the qualified M10-C-R1 correction. M11 requires
+separate maintainer authorization.

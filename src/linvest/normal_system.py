@@ -16,7 +16,7 @@ NAME = rb"[^:\x00-\x20\x7f]+"
 SECTION = re.compile(rb"\[([A-Za-z][A-Za-z0-9]*)\]")
 SSH_KEY = re.compile(rb"[A-Za-z][A-Za-z0-9]*")
 SUDO_INCLUDE = re.compile(rb"[#@](?:include|includedir)(?=[ \t])")
-SUDO_UID = re.compile(rb"#[0-9]+(?=[ \t,])")
+SUDO_UID = re.compile(rb"#[0-9]+(?=$|[ \t,):])")
 
 
 def _columns(raw: bytes) -> Iterator[tuple[bytes, int]]:
@@ -131,38 +131,6 @@ def nss(raw: bytes, name: str) -> Parsed:
     return Parsed(tuple(fields))
 
 
-def _lex(raw: bytes, *, sudo: bool) -> tuple[int, dict[int, int]]:
-    """Return the comment boundary and unquoted, unescaped punctuation."""
-    marks: dict[int, int] = {}
-    quote = 0
-    escaped = False
-    start = len(raw) - len(raw.lstrip(HSPACE))
-    for at, char in enumerate(raw):
-        if escaped:
-            escaped = False
-        elif char == 92:
-            escaped = True
-        elif quote:
-            if char == quote:
-                quote = 0
-        elif char == 34:
-            quote = char
-        elif char == 35 and not (
-            sudo
-            and (
-                at == start
-                and SUDO_INCLUDE.match(raw, at)
-                or raw[at + 1 : at + 2].isdigit()
-            )
-        ):
-            return at, marks
-        elif char in b"=():,\n":
-            marks[at] = char
-    if quote or escaped or b"\0" in raw:
-        raise Malformed
-    return len(raw), marks
-
-
 SUDO_TAG = rb"(?:NO)?(?:PASSWD|EXEC|INTERCEPT|SETENV|LOG_INPUT|LOG_OUTPUT|MAIL|FOLLOW)"
 SUDO_RESTRICTION = rb"(?:CWD|CHROOT|TIMEOUT|NOTBEFORE|NOTAFTER|ROLE|TYPE|APPARMOR_PROFILE|PRIVS|LIMITPRIVS)=[^ \t]+"
 SUDO_ALIAS = rb"(?:User|Runas|Host|Cmnd)_Alias"
@@ -171,10 +139,72 @@ SUDO_HEAD = re.compile(
     + SUDO_ALIAS
     + rb"|Defaults(?=[ \t:>@!])|[#@]include(?:dir)?)(?=[ \t:>@!])"
 )
-SUDO_SELECTORS = rb"!?[^ \t,=():]+(?:[ \t]*,[ \t]*!?[^ \t,=():]+)*"
+# The token already includes literal negation. A separate optional "!" would
+# introduce redundant ways to match each member of a selector list.
+SUDO_SELECTORS = rb"[^ \t,=():]+(?:[ \t]*,[ \t]*[^ \t,=():]+)*"
 SUDO_RULE = re.compile(
     rb"[ \t]*(" + SUDO_SELECTORS + rb")[ \t]+(" + SUDO_SELECTORS + rb")[ \t]*="
 )
+SUDO_RUNAS = re.compile(rb"[ \t]*\(([^()]*)\)")
+SUDO_SCOPED_UID = re.compile(
+    rb"[ \t]*(?:(?:User|Runas)_Alias[ \t]+[A-Z][A-Z0-9_]*[ \t]*=|Defaults[:>])[ \t]*("
+    + SUDO_SELECTORS
+    + rb")"
+)
+SUDO_UID_CONTINUATION = re.compile(rb"#[0-9]+[ \t]+\\(?:\n|$)")
+
+
+def _sudo_hash(raw: bytes, at: int, start: int) -> bool:
+    """Recognize a hash in an include keyword or a supported selector slot."""
+    if at == start and SUDO_INCLUDE.match(raw, at):
+        return True
+    bound = min(len(raw), RECORD_BYTES)
+    if not SUDO_UID.match(raw, at, bound) or (at and raw[at - 1] not in b" \t,(%!:>"):
+        return False
+    if at == start and SUDO_UID_CONTINUATION.match(raw, at, bound):
+        return True
+    if scoped := SUDO_SCOPED_UID.match(raw, 0, bound):
+        return scoped.start(1) <= at < scoped.end(1)
+    rule = SUDO_RULE.match(raw, 0, bound)
+    if rule is None:
+        return False
+    if rule.start(1) <= at < rule.end(1):
+        return True
+    runas = SUDO_RUNAS.match(raw, rule.end(), bound)
+    return runas is not None and runas.start(1) <= at < runas.end(1)
+
+
+def _scan(
+    raw: bytes, *, sudo: bool, quoted: bool = False, marks: dict[int, int] | None = None
+) -> tuple[int, bool, bool]:
+    escaped = False
+    start = len(raw) - len(raw.lstrip(HSPACE))
+    for at, char in enumerate(raw):
+        if escaped:
+            escaped = False
+        elif char == 92:
+            escaped = True
+        elif quoted:
+            if char == 34:
+                quoted = False
+        elif char == 34:
+            quoted = True
+        elif char == 35 and not (sudo and _sudo_hash(raw, at, start)):
+            return at, False, False
+        elif marks is not None and char in b"=():\n":
+            marks[at] = char
+    return len(raw), quoted, escaped
+
+
+def _lex(raw: bytes, *, sudo: bool) -> tuple[int, dict[int, int]]:
+    """Return the comment boundary and unquoted, unescaped punctuation."""
+    if b"\0" in raw:
+        raise Malformed
+    marks: dict[int, int] = {}
+    end, quoted, escaped = _scan(raw, sudo=sudo, marks=marks)
+    if quoted or escaped:
+        raise Malformed
+    return end, marks
 
 
 def _sudo_partial(fields: tuple[Field, ...], raw: bytes) -> Parsed:
@@ -185,7 +215,7 @@ def sudoers(raw: bytes, name: str) -> Parsed:
     try:
         end, marks = _lex(raw, sudo=True)
     except Malformed:
-        if not re.search(rb"\\\n", raw):
+        if b"\0" in raw or b"\\\n" not in raw:
             raise
         return _sudo_partial((Field("declaration", "continued", 0, len(raw)),), raw)
     head = SUDO_HEAD.match(raw, 0, end)
@@ -237,7 +267,7 @@ def sudoers(raw: bytes, name: str) -> Parsed:
     at = rule.end()
     if b"\n" in raw or any(c in rule[0] for c in (b"\\", b'"')):
         return _sudo_partial(tuple(fields), raw)
-    runas = re.compile(rb"[ \t]*\(([^()]*)\)").match(raw, at, end)
+    runas = SUDO_RUNAS.match(raw, at, end)
     if runas and runas.end(1) in marks:
         fields.append(_part("run_as", raw, at, runas.end()))
         at = runas.end()
@@ -422,8 +452,6 @@ SSH_DIRECTIVE = re.compile(
 
 
 def ssh(raw: bytes, name: str) -> Parsed:
-    if b"\0" in raw:
-        raise Malformed
     end, _ = _lex(raw, sudo=False)
     match = SSH_DIRECTIVE.fullmatch(raw[:end].rstrip(HSPACE))
     if match is None:
@@ -493,8 +521,10 @@ def lines(data: bytes, record: SourceRecord, kind: str) -> Iterator[Line]:
         if stop == -1:
             stop = end
         # Never project a physical continuation as an independent declaration.
-        if kind in ("systemd.declaration", "sudo.declaration"):
-            stop = _logical_end(data, start, stop, end, sudo=kind == "sudo.declaration")
+        if kind == "sudo.declaration":
+            stop = _sudo_logical_end(data, start, stop, end)
+        elif kind == "systemd.declaration":
+            stop = _logical_end(data, start, stop, end)
         size = stop - start
         if prefix or stop == end and (uncertain or journal or auth):
             yield Line(start, max(start + 1, stop), "incomplete_line")
@@ -508,8 +538,7 @@ def lines(data: bytes, record: SourceRecord, kind: str) -> Iterator[Line]:
         else:
             candidate = data[start:stop].lstrip(HSPACE)
             comment = candidate.startswith(b"#") and not (
-                kind == "sudo.declaration"
-                and (SUDO_INCLUDE.match(candidate) or SUDO_UID.match(candidate))
+                kind == "sudo.declaration" and _sudo_hash(candidate, 0, 0)
             )
             if not candidate or (
                 not (auth or journal)
@@ -519,7 +548,13 @@ def lines(data: bytes, record: SourceRecord, kind: str) -> Iterator[Line]:
                     and candidate.startswith(b";")
                 )
             ):
-                yield Line(start, max(start + 1, stop), "table_header")
+                code = (
+                    "malformed_input"
+                    if kind in ("sudo.declaration", "ssh.declaration")
+                    and b"\0" in candidate
+                    else "table_header"
+                )
+                yield Line(start, max(start + 1, stop), code)
             else:
                 header = kind == "ssh.declaration" and _match_word(candidate)
                 unit_header = kind == "systemd.declaration" and candidate.startswith(
@@ -543,14 +578,21 @@ def lines(data: bytes, record: SourceRecord, kind: str) -> Iterator[Line]:
         prefix = False
 
 
-def _logical_end(data: bytes, start: int, stop: int, end: int, *, sudo: bool) -> int:
+def _sudo_logical_end(data: bytes, start: int, stop: int, end: int) -> int:
+    quoted = False
+    while stop < end and stop > start and data[stop - 1] == 92:
+        _, quoted, escaped = _scan(data[start:stop], sudo=True, quoted=quoted)
+        if not escaped:
+            break
+        start = stop + 1
+        following = data.find(b"\n", start, end)
+        stop = end if following == -1 else following
+    return stop
+
+
+def _logical_end(data: bytes, start: int, stop: int, end: int) -> int:
     def comment(left: int, right: int) -> bool:
-        visible = data[left:right].lstrip(HSPACE)
-        if sudo:
-            return visible.startswith(b"#") and not (
-                SUDO_INCLUDE.match(visible) or SUDO_UID.match(visible)
-            )
-        return visible.startswith((b"#", b";"))
+        return data[left:right].lstrip(HSPACE).startswith((b"#", b";"))
 
     if comment(start, stop):
         return stop
@@ -559,7 +601,7 @@ def _logical_end(data: bytes, start: int, stop: int, end: int, *, sudo: bool) ->
             at = stop + 1
             following = data.find(b"\n", at, end)
             stop = end if following == -1 else following
-            if sudo or stop == end or not comment(at, stop):
+            if stop == end or not comment(at, stop):
                 break
     return stop
 

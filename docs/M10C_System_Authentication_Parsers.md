@@ -458,6 +458,143 @@ wheel, source and installed package members passed. Wheel SHA-256
 | Qualification | `tests/test_normal_system.py` adds 23 cases. `tests/test_system.py` extends the existing exact maximum-byte fixture through 1.3. |
 | Project records | `PROJECT_STATUS.md`, `docs/MASTER_BLUEPRINT.md` and this document capture the contract, measurements and review boundary. |
 
+## M10-C-R1 journal and lexical boundary review
+
+The maintainer authorized these corrections on review baseline
+`e465d14`, with approved main at `84d7084`.
+
+### R1 journal disposition
+
+The reported loss of usable stdout did not reproduce. The installed
+`source_claim()` requires all three payloads to be empty when the result
+frame carries an acquisition reason. Both stream frames must have empty
+reason fields and the same capture interval as the result. A reason-only
+journal claim is unusable, so the worker sends coverage and the coordinator
+admits no artifact for that scope. Production-path normalization confirmed
+unavailable coverage with no source frame or journal observation. A
+synthetic original rehashed with a result acquisition reason and retained
+stdout failed original verification with `system.journal` before
+normalization could publish.
+
+When the worker admits a result, its payload contains the exit code and
+flags, and the result frame reason is empty. A nonzero exit or stderr bytes
+contribute `read_error` to acquisition coverage. Timeout and truncation
+contribute their separate coverage reasons. These are independent of the
+empty stream acquisition reasons. The result and its flags have exact
+field refs, and stderr has metadata and a transport extent. An admitted
+empty stdout still has its own extent and partial visibility. Complete LF
+records in nonempty stdout retain their exact record and field refs. A final
+fragment carries `incomplete_line`, including when its bytes alone form
+valid JSON. Acquisition coverage retains `field_unknown` for each admitted journal result.
+The reviewed scanner, journal registry, source classification and original
+verification already implement this separation. They remain as installed.
+
+The regression vectors exercise nonzero exit, success with stderr, an empty
+success result, timeout, each stream byte limit, the record limit and a
+concurrent stdout-byte and record limit. That combined flag pair can retain
+a stdout payload shorter than 98,304 bytes because the worker cuts the
+overflow buffer back to 256 complete LF records. Invalid reason and stream
+combinations are checked at original admission. Candidate mutations of
+journal flags, acquisition reason, a complete observation and a tail
+diagnostic are independently rejected. Retry reproduces the prior product
+and leaves the original intact.
+
+### R2 configuration boundaries
+
+Three baseline cases reproduced configuration defects. Inline comments
+could bypass sudoers' raw NUL validation, and the continuation fallback
+could turn a NUL-bearing logical record into a partial declaration. SSH
+already rejected NUL in substantive lines. Its full-line comment path
+bypassed that check. Sudoers digit comments could produce unresolved
+declarations, and a comment-ending backslash or a doubled terminal
+backslash could swallow the following declaration.
+
+The shared lexical scanner checks the whole bounded SSH or sudoers record
+for raw NUL before interpreting the comment delimiter. The sudoers
+continuation fallback applies the same gate. A bounded full-line comment
+containing NUL produces an exact `malformed_input` diagnostic, with no
+declaration. Clean standalone comments and whitespace-only records are
+recognized non-observations. Bytes after a clean comment boundary are
+uninterpreted, including quotes and escape characters. Quoted and escaped
+hashes before the boundary retain their exact spelling. A leading numeric
+hash is a selector only where the supported rule grammar or a numeric
+continuation supplies that lexical context. The parser retains numeric
+tokens in supported user, run-as, alias and scoped Defaults positions.
+Hash-comment text in the command position stays outside the command
+field. Include and includedir keep their existing unresolved diagnostics.
+[Sudoers file format](https://manpages.debian.org/bookworm/sudo/sudoers.5.en.html)
+
+For sudoers, only an active terminal backslash joins the next LF record.
+Comment backslashes and escaped backslash pairs leave that next record
+independent. An actual logical continuation remains one bounded record
+with a partial disposition. Its separately acquired valid siblings remain
+eligible. The selector token already admits literal negation, so the scanner
+uses that token without a redundant optional-negation match. Systemd continuation semantics retain their earlier behavior.
+The corrections apply to the 1.3 lexical projection without changing its
+wire shape or limits. They leave complex aliases, include ordering,
+conditional policy and effective authorization for later analysis.
+
+### R1 qualification
+
+The focused suite passed 20 cases, including independent reference and
+projection mutations, a rehashed original, and deterministic retry.
+On the matched synthetic original with both a timed-out journal and a
+NUL-bearing sudoers declaration, corrected source and wheel produced
+identical bytes. Historical 1.0, 1.1 and 1.2 also matched the review
+baseline byte for byte. The 1.3 journal observations matched the review
+baseline, while the corrected sudoers record produced a diagnostic in
+place of the row. The paired invocations verified the original digest,
+matched independent canonical encoding and ran with kernel and Python
+network and process-execution denial. Original content and metadata
+remained intact.
+
+The matched dense B2/B3/C original produced the same 3,504,456 bytes on
+both revisions with 710,833 work units and 343,561 nodes. It completed in
+6.957 s on the review baseline and 6.838 s on the corrected source under
+the same cooperative deadline. The corrected scope used 5.897 s of schema
+validation and 0.197 s of semantic validation. These are single matched
+runs. On the mixed lexical and journal fixture, replacing the invalid
+declaration with a diagnostic reduced the node count by 60 and work by
+120 units. The 1.3 ceilings and the original verifier ceilings are the
+existing policies.
+
+The final CPython 3.14.10 source suite passed 901 cases in 454.00 s and the
+isolated CPython 3.11.15 installed-wheel suite passed 901 cases in 469.67 s.
+Both had zero skips and retained all 881 baseline test IDs. The suites
+ran concurrently on distinct physical cores on the established private
+Kali ext4 environment. The wheel suite used `python -I`, unset
+`PYTHONPATH`, and disabled the pytest source path. The original
+verification, work, schema and ten-second cooperative limits applied
+throughout the workload runs.
+
+| 1.3 workload | Interpreter | Output bytes | Work | Nodes | Refs | Rows | Elapsed / schema / semantics (s) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Dense B2/B3/C | 3.14.10 source | 3,503,932 | 710,927 | 343,606 | 21,351 | 4,032 | 8.408 / 7.402 / 0.270 |
+| Dense B2/B3/C | 3.11.15 wheel | 3,503,207 | 710,927 | 343,606 | 21,351 | 4,032 | 9.477 / 8.351 / 0.262 |
+| Exact maximum-byte original, 4,292,312 bytes | 3.14.10 source | 1,449,084 | 251,972 | 102,181 | 4,668 | 2,325 | 2.673 / 2.223 / 0.109 |
+| Exact maximum-byte original, 4,292,312 bytes | 3.11.15 wheel | 1,448,982 | 251,972 | 102,181 | 4,668 | 2,325 | 2.482 / 2.091 / 0.095 |
+
+These workload runs use independently generated originals. The matched
+replay above holds the original constant. The dense wheel run approached
+the deadline under the concurrent qualification workload. Peak suite RSS
+during the dense and maximum-byte 1.3 measurements was 98,772 and
+112,564 KiB on source, and 91,732 and 110,672 KiB on the wheel. The
+approved B2/B3 workload and exhaustion cases, original preservation and
+publication retry passed in both suites.
+
+Ruff lint, format and security rules and strict mypy passed. All seven
+source and installed schemas, the eight frozen checksums and
+independent canonical analysis and normalization checks passed.
+Offline lock, locked sync and both installed dependency checks passed.
+Pinned setuptools 80.9.0 built the wheel offline without build
+isolation. Offline reinstall matched all 44 source, wheel and installed
+package files. Wheel SHA-256
+`a775dd1db6768381a39be94b5631710fc710566d420d5b99c31aaedfd5158c44`.
+
+The review changes are in `src/linvest/normal_system.py`,
+`tests/test_normal_system_review.py`, this specification and
+`PROJECT_STATUS.md`.
+
 ## M11 input prerequisites
 
 Use a verified original and its manifest digest as the input binding.
