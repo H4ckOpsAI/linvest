@@ -1038,6 +1038,14 @@ def test_system_work_budget_and_explicit_recovery(
             "process.executable_link": 64,
             "namespace.link": 5,
         }
+        from test_normal_network import measure_b3, report_b3
+
+        with opened(workspace) as case:
+            b3, metrics = measure_b3(case, pub, monkeypatch, label="maximum-byte-b3")
+        _, network, counts = report_b3(workspace, b3, metrics)
+        assert len(network["sources"]) == 1188
+        assert counts["descriptor.enumeration"] == 32
+        assert not any(kind.startswith("socket.") for kind in counts)
         assert (
             admitted(workspace, pub).snapshot.objects == verification.snapshot.objects
         )

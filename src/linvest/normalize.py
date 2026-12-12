@@ -1,6 +1,6 @@
 """Verify an original, normalize its admitted source bytes and publish separately."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from copy import deepcopy
 from dataclasses import asdict
 from hashlib import sha256
@@ -10,6 +10,7 @@ from .contract import (
     Budget,
     Document,
     Limits,
+    Normalization12Limits,
     NormalizationLimits,
     Rejected,
     check_canonical_values,
@@ -19,28 +20,32 @@ from .contract import (
     validate_schema,
 )
 from .normal_contract import (
-    B2Failures,
     ParserContract,
     ParserFieldLimit,
+    ProjectionFailures,
     SourceView,
     checked_fields,
     coverage,
+    empty_status,
     interpretation_status,
     observation_id,
     parser_descriptors,
+    projected_status,
     selected_parser,
     validate_payload,
 )
+from .normal_network import TABLE_HEADER, descriptor_metadata
 from .normal_parsers import (
-    B2_FIELDS,
     B2_PARSERS,
+    B3_PARSERS,
     PARSERS,
+    PROJECTED_FIELDS,
     Field,
     Malformed,
     Parsed,
     Parser,
-    b2_parser,
-    b2_records,
+    projection_parser,
+    projection_records,
 )
 from .normal_sources import Extent, SourceRecord, records
 from .persistence import verified
@@ -78,7 +83,10 @@ def _callback_failure(error: Rejected | MemoryError) -> str:
 
 class _Dataset:
     def __init__(
-        self, snapshot: Snapshot, budget: Budget, failures: B2Failures | None = None
+        self,
+        snapshot: Snapshot,
+        budget: Budget,
+        failures: ProjectionFailures | None = None,
     ) -> None:
         self.snapshot = snapshot
         self.budget = budget
@@ -157,16 +165,20 @@ class _Dataset:
             },
         )
 
-    def parse_b2(self, record: SourceRecord, parser: Parser, index: int) -> str:
+    def parse_projected(self, record: SourceRecord, parser: Parser, index: int) -> str:
         span = record.payload
         data = self.snapshot.objects[self.snapshot.artifacts[span.artifact_id].sha256]
-        oracle = b2_parser(parser, record)
+        oracle = projection_parser(parser, record)
         issues: set[str] = set()
         successes = 0
-        for start, stop, code in b2_records(
+        header = False
+        for start, stop, code in projection_records(
             data, span.offset, span.offset + span.length, parser, record.reason
         ):
             self.budget.tick(1 + (stop - start) // 256)
+            if code == TABLE_HEADER:
+                header = True
+                continue
             if code:
                 pass
             elif stop - start > parser.record_bytes:
@@ -234,24 +246,42 @@ class _Dataset:
                     self.failures[
                         index, Extent(span.artifact_id, start, stop - start)
                     ] = code
-        return interpretation_status(successes, issues, bool(record.reason))
+        return projected_status(successes, issues, bool(record.reason), header)
 
     def parse(self, record: SourceRecord, parser: Parser, index: int) -> str:
         span = record.payload
+        if parser.kind == "descriptor.link" and (
+            metadata := descriptor_metadata(record)
+        ):
+            frame, invalid = metadata
+            if invalid:
+                self._diagnostic(
+                    index,
+                    frame,
+                    frame.offset,
+                    frame.offset + frame.length,
+                    "malformed_input",
+                )
+                return "malformed"
+            self.observe(
+                parser,
+                index,
+                frame,
+                frame,
+                (Field("disposition", "filtered", 0, frame.length),),
+            )
+            return "parsed"
         if not span.length:
-            if record.reason and record.reason != "malformed_input":
-                return "unavailable"
-            if (
-                parser.lines or parser.kind == "process.enumeration"
-            ) and not record.reason:
-                return "empty"
+            status = empty_status(record, parser)
+            if status != "malformed":
+                return status
             self.append(
                 self.diagnostics,
                 {"source_index": index, "reason": "empty_record", "raw_ref": None},
             )
             return "malformed"
-        if parser.kind in B2_FIELDS:
-            return self.parse_b2(record, parser, index)
+        if parser.kind in PROJECTED_FIELDS:
+            return self.parse_projected(record, parser, index)
         data = self.snapshot.objects[self.snapshot.artifacts[span.artifact_id].sha256]
         successes = 0
         issues: set[str] = set()
@@ -339,6 +369,12 @@ class _Dataset:
         )
 
 
+def _parsers(version: str) -> Mapping[tuple[str, str, str], Parser]:
+    if version == "1.2":
+        return B3_PARSERS
+    return B2_PARSERS if version == "1.1" else PARSERS
+
+
 def _sources(
     snapshot: Snapshot, manifest: Document, budget: Budget, version: str = "1.0"
 ) -> tuple[SourceView, ...]:
@@ -356,7 +392,7 @@ def _sources(
     sources = []
     artifacts = sorted(manifest["artifacts"], key=lambda a: a["artifact_id"])
     attempts = {row["attempt_id"]: row for row in manifest["attempts"]}
-    parsers = B2_PARSERS if version == "1.1" else PARSERS
+    parsers = _parsers(version)
     for artifact in artifacts:
         if reference:
             attempt = attempts[artifact["attempt_id"]]
@@ -368,11 +404,14 @@ def _sources(
                 artifact["method"] == "synthetic" and artifact["source"] in allowed,
                 "unsupported.normalization_profile",
             )
-        source_records = (
-            records(snapshot, artifact, framed_names=True)
-            if version == "1.1"
-            else records(snapshot, artifact)
-        )
+        if version == "1.2":
+            source_records = records(
+                snapshot, artifact, framed_names=True, network=True
+            )
+        elif version == "1.1":
+            source_records = records(snapshot, artifact, framed_names=True)
+        else:
+            source_records = records(snapshot, artifact)
         for record in source_records:
             budget.tick()
             budget.rows(1)
@@ -386,7 +425,7 @@ def _payload(
     manifest: Document | None = None,
     sources: tuple[SourceView, ...] | None = None,
     version: str = "1.0",
-    failures: B2Failures | None = None,
+    failures: ProjectionFailures | None = None,
 ) -> Document:
     if manifest is None:
         manifest = decode(snapshot.manifest_bytes, budget.phase())
@@ -410,7 +449,7 @@ def _payload(
         "capture_reasons": manifest["reasons"],
         "context": manifest["context"],
         "config": asdict(budget.limits),
-        "parsers": parser_descriptors(B2_PARSERS if version == "1.1" else PARSERS),
+        "parsers": parser_descriptors(_parsers(version)),
         "coverage": coverage(snapshot, artifacts),
         "artifacts": artifacts,
         "sources": engine.sources,
@@ -420,17 +459,20 @@ def _payload(
 
 
 _NORMALIZATION_LIMITS = NormalizationLimits()
+_NORMALIZATION_12_LIMITS = Normalization12Limits()
 
 
 def normalize(
     case: int,
     bundle: str,
-    limits: Limits = _NORMALIZATION_LIMITS,
+    limits: Limits | None = None,
     expected_manifest_sha256: str | None = None,
     *,
     version: str | None = None,
 ) -> Replay:
-    require(version in (None, "1.0", "1.1"), "unsupported.normalized_version")
+    require(version in (None, "1.0", "1.1", "1.2"), "unsupported.normalized_version")
+    if limits is None:
+        limits = _NORMALIZATION_12_LIMITS if version == "1.2" else _NORMALIZATION_LIMITS
     budget = Budget(limits)
     input_limits = limits.for_original()
     input_budget = (
@@ -444,7 +486,7 @@ def normalize(
         budget = input_budget
     manifest = decode(snapshot.manifest_bytes, budget.phase())
     sources = _sources(snapshot, manifest, budget.phase(), version)
-    failures: B2Failures = {}
+    failures: ProjectionFailures = {}
     payload = _payload(snapshot, budget, deepcopy(manifest), sources, version, failures)
     document = {"payload": payload, "payload_sha256": "0" * 64}
     nodes = check_canonical_values(document, budget.phase())
@@ -455,9 +497,15 @@ def normalize(
     budget.tick(nodes)
     validation = budget.phase()
     validate_schema(
-        document, "normalized-1.1" if version == "1.1" else "normalized", validation
+        document,
+        "normalized-1.2"
+        if version == "1.2"
+        else "normalized-1.1"
+        if version == "1.1"
+        else "normalized",
+        validation,
     )
-    parsers = B2_PARSERS if version == "1.1" else PARSERS
+    parsers = _parsers(version)
     validate_payload(
         payload, snapshot, manifest, parsers, sources, validation, failures
     )

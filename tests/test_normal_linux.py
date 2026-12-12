@@ -117,7 +117,7 @@ def frame(name, value, i):
     )
 
 
-def dispatcher(pids, host, processes, *, reason="", system=None, omit=()):
+def dispatcher(pids, host, processes, *, reason="", system=None, omit=(), tables=None):
     def batches(scope):
         if scope == "context":
             assert tuple(host) == live_framing.HOST
@@ -141,7 +141,10 @@ def dispatcher(pids, host, processes, *, reason="", system=None, omit=()):
                 ]
         else:
             header = b"Num RefCount\n" if scope == "unix" else b"  sl  fixture\n"
-            yield [frame("ns.net", b"net:[" + NS + b"]", 0), frame(scope, header, 1)]
+            namespace, table = (
+                tables[scope] if tables is not None else (b"net:[" + NS + b"]", header)
+            )
+            yield [frame("ns.net", namespace, 0), frame(scope, table, 1)]
 
     def dispatch(inv, budget, deadline, admit, observe, cancelled, **settings):
         for scope in live_sources.SCOPES.get(inv.collector.slot, ()):
@@ -929,13 +932,13 @@ def test_b2_shared_exhaustion_preserves_prior_product(workspace, monkeypatch, st
                     ),
                 )
             else:
-                replay = normal_contract._b2_projection
+                replay = normal_contract._projection
 
                 def exhaust(*args):
                     args[-1].remaining = 0
                     return replay(*args)
 
-                patch.setattr(normal_contract, "_b2_projection", exhaust)
+                patch.setattr(normal_contract, "_projection", exhaust)
             with pytest.raises(Rejected, match="limit.work"):
                 normalize.normalize(case, pub.bundle_id)
         assert [path.name for path in (workspace / "analyses").iterdir()] == [

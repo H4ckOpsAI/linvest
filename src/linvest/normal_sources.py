@@ -158,7 +158,11 @@ def _filesystem(
 
 
 def records(
-    snapshot: Snapshot, artifact: Document, *, framed_names: bool = False
+    snapshot: Snapshot,
+    artifact: Document,
+    *,
+    framed_names: bool = False,
+    network: bool = False,
 ) -> Iterator[SourceRecord]:
     aid = artifact["artifact_id"]
     data = snapshot.objects[snapshot.artifacts[aid].sha256]
@@ -213,6 +217,10 @@ def records(
             else None,
             name_bytes=len(frame.name) if framed_names else 0,
             source_type="unavailable"
-            if not frame.data and frame.reason not in ("", "malformed_input")
+            if not frame.data
+            and frame.reason not in ("", "malformed_input")
+            and not (
+                network and selector == "fd.entries" and frame.reason == "record_limit"
+            )
             else "volatile",
         )

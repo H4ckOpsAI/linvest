@@ -40,9 +40,10 @@ def read_dataset(workspace, pub):
     wire = json.loads(raw)
     from linvest.contract import validator
 
-    validator(
-        "normalized-1.1" if wire["payload"]["version"] == "1.1" else "normalized"
-    ).validate(wire)
+    version = wire["payload"]["version"]
+    validator("normalized" if version == "1.0" else f"normalized-{version}").validate(
+        wire
+    )
     assert (
         hashlib.sha256(deterministic_bytes(wire["payload"])).hexdigest()
         == wire["payload_sha256"]

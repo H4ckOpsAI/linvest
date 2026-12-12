@@ -8,6 +8,7 @@ from types import MappingProxyType
 
 from . import live_sources, system_policy
 from . import normal_linux as linux
+from . import normal_network as network
 from .contract import Document, deterministic_bytes
 from .live_framing import BOOT
 from .normal_linux import Field, Malformed, Parsed
@@ -161,7 +162,7 @@ def registry(
         if (
             descriptor.source_type not in SOURCE_TYPES
             or descriptor.source_type == "unavailable"
-            or descriptor.kind not in FIELD_TYPES.keys() | B2_FIELDS.keys()
+            or descriptor.kind not in FIELD_TYPES.keys() | PROJECTED_FIELDS.keys()
             or not descriptor.selectors
             or descriptor.record_bytes <= 0
             or descriptor.partial_tail
@@ -227,6 +228,35 @@ B2_FIELDS: dict[str, dict[str, FieldType]] = {
     "process.executable_link": {"target": str, "deleted_marker": str},
     "namespace.link": {"namespace_type": str, "namespace_id": int},
 }
+
+INET_FIELDS: dict[str, FieldType] = {
+    **dict.fromkeys(("local_address", "remote_address", "state", "socket_inode"), str),
+    **dict.fromkeys(
+        ("local_port", "remote_port", "state_code", "tx_queue", "rx_queue", "uid"), int
+    ),
+}
+TABLE_KINDS = {
+    "tcp": "socket.tcp4",
+    "tcp6": "socket.tcp6",
+    "udp": "socket.udp4",
+    "udp6": "socket.udp6",
+    "unix": "socket.unix",
+}
+NETWORK_FIELDS: dict[str, dict[str, FieldType]] = {
+    **dict.fromkeys(
+        (TABLE_KINDS[k] for k in ("tcp", "tcp6", "udp", "udp6")), INET_FIELDS
+    ),
+    "socket.unix": {
+        **dict.fromkeys(("reference_count", "flags", "type_code", "state_code"), int),
+        **dict.fromkeys(
+            ("socket_type", "state", "socket_inode", "address_kind", "path"), str
+        ),
+    },
+    "descriptor.enumeration": {"selected_descriptors": tuple},
+    "descriptor.link": {"socket_inode": str, "disposition": str},
+}
+PROJECTED_FIELDS = B2_FIELDS | NETWORK_FIELDS
+FD_PATTERN = "fd.<number>"
 
 
 PARSERS = registry(
@@ -422,14 +452,46 @@ B2_PARSERS = registry(
 )
 
 
-def b2_parser(parser: Parser, record: SourceRecord) -> Parser:
+B3_PARSERS = registry(
+    (
+        *dict.fromkeys(B2_PARSERS.values()),
+        *(
+            _volatile(
+                selector,
+                (selector,),
+                kind,
+                network.RECORD_BYTES,
+                network.unix if selector == "unix" else network.inet,
+                lines=True,
+            )
+            for selector, kind in TABLE_KINDS.items()
+        ),
+        _volatile(
+            "fd_entries",
+            ("fd.entries",),
+            "descriptor.enumeration",
+            live_sources.FD_LIMIT * 11 - 1,
+            network.fd_entries,
+        ),
+        _volatile("fd_link", (FD_PATTERN,), "descriptor.link", 64, network.fd_link),
+    )
+)
+
+
+def projection_parser(parser: Parser, record: SourceRecord) -> Parser:
+    if parser.kind in NETWORK_FIELDS:
+        selector = FD_PATTERN if parser.kind == "descriptor.link" else record.selector
+        return B3_PARSERS[parser.format, parser.format_version, selector]
     return B2_PARSERS[parser.format, parser.format_version, record.selector]
 
 
-def b2_records(
+def projection_records(
     data: bytes, start: int, end: int, parser: Parser, reason: str
 ) -> Iterable[tuple[int, int, str]]:
     """Return admissible record ranges or exact ranges for skipped records."""
+    if parser.kind in TABLE_KINDS.values():
+        yield from network.table_records(data, start, end, parser.selectors[0], reason)
+        return
     if parser.lines:
         while start < end:
             newline = data.find(b"\n", start, end)
@@ -456,7 +518,7 @@ def b2_records(
         return
     if (
         reason
-        and parser.kind != "process.enumeration"
+        and parser.kind not in ("process.enumeration", "descriptor.enumeration")
         and not (
             parser.kind == "process.stat"
             and reason in ("source_changed", "malformed_input")

@@ -26,7 +26,13 @@ from . import (
 )
 from .cli_paths import read_selected, selected_parent
 from .config import LIMIT_NAMES, Config, load_config
-from .contract import DEFAULT_LIMITS, NormalizationLimits, Rejected, require
+from .contract import (
+    DEFAULT_LIMITS,
+    Normalization12Limits,
+    NormalizationLimits,
+    Rejected,
+    require,
+)
 from .live_profile import LIVE
 from .normalize import normalize
 from .replay import ReplayPublicationError, replay
@@ -106,7 +112,7 @@ def _parser() -> argparse.ArgumentParser:
     normal.add_argument("--case", required=True)
     normal.add_argument("bundle_id", metavar="BUNDLE_ID")
     normal.add_argument("--manifest-sha256", metavar="HEX")
-    normal.add_argument("--normalized-version", choices=("1.0", "1.1"))
+    normal.add_argument("--normalized-version", choices=("1.0", "1.1", "1.2"))
     for command in (verify, analyze):
         command.add_argument(
             "bundle", metavar="BUNDLE", help="path to the bundle directory"
@@ -280,14 +286,16 @@ def _run(argv: Sequence[str] | None) -> Exit:
             digest is None or re.fullmatch(r"[0-9a-f]{64}", digest) is not None,
             "reference.digest_format",
         )
+        defaults = DEFAULT_LIMITS
+        if args.command == "normalize":
+            if args.normalized_version == "1.2":
+                defaults = Normalization12Limits()
+            elif args.normalized_version != "1.0":
+                defaults = NormalizationLimits()
         config = load_config(
             os.environ,
             path=args.config,
-            defaults=(
-                NormalizationLimits()
-                if args.command == "normalize" and args.normalized_version != "1.0"
-                else DEFAULT_LIMITS
-            ),
+            defaults=defaults,
             output=args.output,
             limits={
                 name: vars(args)[name]

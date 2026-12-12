@@ -1,10 +1,10 @@
 # Linvest project status
 
-**M01–M09, M10-A including R1, and M10-B1 are approved and merged on main at
-`b75093d`.** The approved baseline passed 723 cases on CPython 3.14.10 and
-the isolated CPython 3.11.15 installed wheel, with zero skips. The maintainer
-authorized M10-B2 from that revision. The current working tree contains the
-B2 implementation and qualification for review.
+**M01–M09, M10-A, M10-B1 and M10-B2 including R1 are approved on main at
+`a416cdc`.** The approved baseline passed 781 cases on CPython 3.14.10
+and the isolated CPython 3.11.15 installed wheel, with zero skips.
+The maintainer authorized M10-B3 on that revision. The working tree
+contains the B3 implementation and qualification for review.
 
 ## Recovery baseline and completed milestones
 
@@ -32,8 +32,8 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M10-B2 host, process and namespace parsers | 10-B1 | Typed volatile observations with exact lexical support, scoped identity components, preserved races and qualified mixed-inventory workloads. | Implemented, pending review |
-| 2 · M10-B3 socket and descriptor parsers | 10-B2 | Qualify socket record density, descriptor churn and changing namespaces using mixed maximum-inventory workloads. | Pending |
+| 2 · M10-B2 host, process and namespace parsers | 10-B1 | Typed volatile observations with exact lexical support, scoped identity components, preserved races and qualified mixed-inventory workloads. | Approved |
+| 2 · M10-B3 socket and descriptor parsers | 10-B2 | Normalize installed socket tables and selected descriptor observations with exact provenance and measured dense mixed workloads. | Implemented, pending review |
 | 2 · M10-C system and authentication parsers | 10-B3 | Expand account, privilege, persistence, SSH and log grammars. Qualify variants, malformed data and unresolved identities on named images for the Linux investigation engine gate. | Pending |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
 | 3 · M13 investigation reports | 11 | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
@@ -585,8 +585,50 @@ lock, environment checks, pinned setuptools 80.9.0 wheel build and
 reinstall passed. The 39 package members matched source and installation.
 Wheel SHA-256 `80ce4b30da277ff3b57407edaf26706a7309d1f28408c4753475eecc5fb6d146`.
 
+## M10-B3 network, socket and descriptor normalization
+
+Normalized 1.2 is available through the explicit `--normalized-version 1.2`
+option. Installed parsers project TCP and UDP IPv4/IPv6, Unix sockets,
+selected descriptor enumerations and socket-link observations. Existing
+frame intervals, namespace samples, process stat samples, reasons and
+acquisition coverage support later identity evaluation. Verified frame
+metadata supports successful zero-byte filtered descriptor observations.
+The trusted projection validates record boundaries, decoded fields,
+diagnostics and source status before publication.
+
+The dense valid combined fixture normalized 800 socket rows with all
+512 socket links and the B2 process inventory. It used 2,212,299 output
+bytes, 453,669 shared work units, 217,042 nodes, 12,758 references and
+2,880 aggregate rows. The approved maximum-byte combined original
+produced a 1,052,422-byte 1.2 dataset using 175,908 work units. Valid
+oversized output and lower operator ceilings exercised candidate
+rejection. The original verifier and acquisition limits retain their
+approved values.
+
+Ordinary-user Kali ext4 captures under both installed profiles were
+normalized offline on both interpreters under kernel and Python
+network/process denial. Each capture had all five table namespace
+samples. The public capture selection hit permission denials on all 32
+target FD enumerations per profile. Unix display ambiguities yielded
+explicit partial coverage. The 1.2 products matched across interpreters
+and explicit historical regeneration matched `a416cdc` on both
+captures. A controlled ordinary-user process sample exercised actual
+socket and filtered descriptor acquisition, with 16 selected positions
+and matching 1.2 products on both interpreters.
+
+The static checks, six installed schema checks, eight historical
+checksums, independent analysis and normalized comparisons, lock and
+offline dependency checks passed. Pinned setuptools 80.9.0 built the
+wheel offline and all 41 package members matched the installed files
+and source. The full source suite passed 832 cases on CPython 3.14.10
+in 477.33 seconds. The isolated CPython 3.11.15 installed wheel passed
+832 in 308.26 seconds with source pythonpath disabled. Both runs had
+zero skips and preserved all 781 baseline cases.
+[B3 specification, implementation and qualification](docs/M10B3_Network_Socket_Descriptor_Parsers.md)
+
 ## Next actionable task
 
-Maintainer review of M10-B2-R1. With separate authorization, M10-B3 can
-add bounded socket table and descriptor interpretations over the
-installed formats using the established B2 qualification workloads.
+Maintainer review of M10-B3, including the measured 1.2 resource policy
+and the Unix display ambiguity disposition. After approval and separate
+authorization, M10-C can extend installed system and authentication
+grammars with combined-workload qualification.

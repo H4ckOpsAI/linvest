@@ -16,6 +16,9 @@ from referencing import Registry, Resource
 
 Document = dict[str, Any]
 Kind = Literal["manifest", "analysis"]
+Schema = Literal[
+    "manifest", "analysis", "normalized", "normalized-1.1", "normalized-1.2"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +65,17 @@ class NormalizationLimits(Limits):
 
     nodes: int = 98304
     work: int = 196608
+
+
+@dataclass(frozen=True, slots=True)
+class Normalization12Limits(Limits):
+    """Derived 1.2 ceilings under unchanged original verification limits."""
+
+    metadata_bytes: int = 2560 << 10
+    records: int = 3584
+    references: int = 16384
+    nodes: int = 245760
+    work: int = 524288
 
 
 @dataclass(frozen=True)
@@ -306,26 +320,29 @@ def decode_with_framing_work(
 
 @cache
 def validator(
-    kind: Literal["manifest", "analysis", "normalized", "normalized-1.1"],
+    kind: Schema,
 ) -> Draft202012Validator:
     def load(name: str) -> Document:
-        filename = (
-            "normalized-1.1.json" if name == "normalized-1.1" else name + "-1.0.json"
-        )
+        filename = name + (".json" if name.startswith("normalized-1.") else "-1.0.json")
         path = files("linvest").joinpath("schemas", filename)
         return dict(json.loads(path.read_bytes()))
 
     common = load("common")
     registry = Registry().with_resource(common["$id"], Resource.from_contents(common))
-    if kind in ("normalized", "normalized-1.1"):
+    if kind.startswith("normalized"):
         manifest = load("manifest")
         registry = registry.with_resource(
             manifest["$id"], Resource.from_contents(manifest)
         )
-    if kind == "normalized-1.1":
+    if kind in ("normalized-1.1", "normalized-1.2"):
         historical = load("normalized")
         registry = registry.with_resource(
             historical["$id"], Resource.from_contents(historical)
+        )
+    if kind == "normalized-1.2":
+        previous = load("normalized-1.1")
+        registry = registry.with_resource(
+            previous["$id"], Resource.from_contents(previous)
         )
     checker = FormatChecker(formats=[])
 
@@ -426,7 +443,7 @@ def structure(doc: Document, kind: Kind, budget: Budget) -> None:
 
 def validate_schema(
     doc: Document,
-    kind: Literal["manifest", "analysis", "normalized", "normalized-1.1"],
+    kind: Schema,
     budget: Budget,
 ) -> None:
     budget.tick()

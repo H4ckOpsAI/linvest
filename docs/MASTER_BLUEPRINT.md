@@ -158,3 +158,23 @@ binds each sample to the verified acquisition record and keeps identity
 components scoped to that sample. Implementation and qualification are
 submitted for maintainer review.
 [Source contract and measurements](M10B2_Host_Process_Namespace_Parsers.md)
+
+### M10-B3 normalized 1.2 under D06–D08
+
+The maintainer authorized additive socket and descriptor normalization
+on the approved `a416cdc` baseline. Normalized 1.2 is explicitly
+selectable. Its closed registry extends the installed normalized 1.1
+projection with socket tables, descriptor selection and descriptor
+links. A filtered link cites the verified frame header and name for its
+zero-byte disposition. A table header participates in source interpretation
+and requires no emitted observation. Namespace and identity samples
+remain individual acquisition records.
+
+The dense mixed workload required a larger derived policy. Normalized
+1.2 permits 2,621,440 metadata bytes, 3,584 aggregate rows, 16,384
+references, 245,760 JSON nodes and 524,288 shared work units. The
+cooperative deadline is ten seconds. Original admission, acquisition
+ceilings and the normalized 1.0 and 1.1 regeneration contracts retain
+their approved policies. M11 owns cross-source identity and relationships.
+Implementation and qualification are submitted for maintainer review.
+[Field contract, transport boundaries and measurements](M10B3_Network_Socket_Descriptor_Parsers.md)
