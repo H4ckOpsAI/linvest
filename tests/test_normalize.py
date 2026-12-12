@@ -40,7 +40,9 @@ def read_dataset(workspace, pub):
     wire = json.loads(raw)
     from linvest.contract import validator
 
-    validator("normalized").validate(wire)
+    validator(
+        "normalized-1.1" if wire["payload"]["version"] == "1.1" else "normalized"
+    ).validate(wire)
     assert (
         hashlib.sha256(deterministic_bytes(wire["payload"])).hexdigest()
         == wire["payload_sha256"]
@@ -285,6 +287,7 @@ def test_normalize_cli_limit_is_bounded_and_bound_to_payload(workspace, capfd):
     with opened(workspace) as case:
         pub = persistence.capture(case, STAGE)
     command = ["normalize", "--case", str(workspace), pub.bundle_id, "--format", "json"]
+    command.extend(("--normalized-version", "1.0"))
     assert cli.main([*command, "--limit-work", "131073"]) == cli.Exit.USAGE
     assert "config.limit_value" in capfd.readouterr().err
     assert cli.main([*command, "--limit-work", "1"]) == cli.Exit.INVALID
@@ -300,7 +303,7 @@ def test_volatile_spans(workspace, fixture_worker):  # noqa: F811
 
     with opened(workspace) as case:
         pub = persistence.capture_stream(case, STAGE, profile=LIVE)
-        out = normalize.normalize(case, pub.bundle_id)
+        out = normalize.normalize(case, pub.bundle_id, version="1.0")
     snap = admitted(workspace, pub).snapshot
     _, dataset = read_dataset(workspace, out)
     obs = dataset["observations"]
@@ -679,7 +682,7 @@ def test_parser_contract_isolates_invalid_rows(
     )
     with opened(workspace) as case:
         pub = persistence.capture_stream(case, STAGE, profile=SYSTEM)
-        out = normalize.normalize(case, pub.bundle_id)
+        out = normalize.normalize(case, pub.bundle_id, version="1.0")
     snapshot = admitted(workspace, pub).snapshot
     _, result = read_dataset(workspace, out)
     obs = result["observations"]
@@ -1007,7 +1010,7 @@ def test_system_source_types_and_dispatch(
     monkeypatch.setattr(supervision, "supervise_stream", dispatch)
     with opened(workspace) as case:
         pub = persistence.capture_stream(case, STAGE, profile=SYSTEM)
-        out = normalize.normalize(case, pub.bundle_id)
+        out = normalize.normalize(case, pub.bundle_id, version="1.0")
     snapshot = admitted(workspace, pub).snapshot
     _, dataset = read_dataset(workspace, out)
     assert dataset["observations"] == []

@@ -26,7 +26,7 @@ from . import (
 )
 from .cli_paths import read_selected, selected_parent
 from .config import LIMIT_NAMES, Config, load_config
-from .contract import Rejected, require
+from .contract import DEFAULT_LIMITS, NormalizationLimits, Rejected, require
 from .live_profile import LIVE
 from .normalize import normalize
 from .replay import ReplayPublicationError, replay
@@ -106,6 +106,7 @@ def _parser() -> argparse.ArgumentParser:
     normal.add_argument("--case", required=True)
     normal.add_argument("bundle_id", metavar="BUNDLE_ID")
     normal.add_argument("--manifest-sha256", metavar="HEX")
+    normal.add_argument("--normalized-version", choices=("1.0", "1.1"))
     for command in (verify, analyze):
         command.add_argument(
             "bundle", metavar="BUNDLE", help="path to the bundle directory"
@@ -282,6 +283,11 @@ def _run(argv: Sequence[str] | None) -> Exit:
         config = load_config(
             os.environ,
             path=args.config,
+            defaults=(
+                NormalizationLimits()
+                if args.command == "normalize" and args.normalized_version != "1.0"
+                else DEFAULT_LIMITS
+            ),
             output=args.output,
             limits={
                 name: vars(args)[name]
@@ -383,7 +389,11 @@ def _case_command(args: argparse.Namespace, config: Config) -> Exit:
                 result.update(
                     asdict(
                         normalize(
-                            case, args.bundle_id, config.limits, args.manifest_sha256
+                            case,
+                            args.bundle_id,
+                            config.limits,
+                            args.manifest_sha256,
+                            version=args.normalized_version,
                         )
                     )
                 )

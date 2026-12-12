@@ -7,10 +7,10 @@ from hashlib import sha256
 
 from . import storage, synthetic
 from .contract import (
-    DEFAULT_LIMITS,
     Budget,
     Document,
     Limits,
+    NormalizationLimits,
     Rejected,
     check_canonical_values,
     decode,
@@ -20,6 +20,7 @@ from .contract import (
 )
 from .normal_contract import (
     ParserContract,
+    ParserFieldLimit,
     SourceView,
     checked_fields,
     coverage,
@@ -28,7 +29,17 @@ from .normal_contract import (
     selected_parser,
     validate_payload,
 )
-from .normal_parsers import PARSERS, Field, Malformed, Parser
+from .normal_parsers import (
+    B2_FIELDS,
+    B2_PARSERS,
+    PARSERS,
+    Field,
+    Malformed,
+    Parsed,
+    Parser,
+    b2_parser,
+    b2_records,
+)
 from .normal_sources import Extent, SourceRecord, records
 from .persistence import verified
 from .reader import Snapshot
@@ -45,6 +56,34 @@ def _segments(
         stop = end if newline == -1 else newline
         yield start, stop, newline != -1
         start = stop + 1
+
+
+def _callback_failure(error: Rejected | MemoryError) -> str:
+    if isinstance(error, MemoryError):
+        raise Rejected("limit.memory") from None
+    if error.diagnostic.code in (
+        "limit.work",
+        "limit.time",
+        "limit.records",
+        "limit.references",
+        "limit.metadata",
+        "limit.nodes",
+        "limit.memory",
+    ):
+        raise Rejected(error.diagnostic.code) from None
+    return "parser_failed"
+
+
+def _outcome(successes: int, issues: set[str], restricted: bool) -> str:
+    if successes:
+        return "partial" if issues or restricted else "parsed"
+    if issues.intersection(("parser_failed", "parser_contract")):
+        return "failed"
+    if "record_byte_limit" in issues:
+        return "limit"
+    if issues.intersection(("incomplete_line", "incomplete_record")):
+        return "partial"
+    return "malformed"
 
 
 class _Dataset:
@@ -90,11 +129,13 @@ class _Dataset:
                 else None
             )
             normalized[field.name] = {
-                "value": field.value,
+                "value": field.wire_value,
                 "reason": field.issue,
                 "raw_ref": field_ref,
             }
-            if field.issue in ("invalid_integer", "absent"):
+            if field.encoding is not None:
+                normalized[field.name]["encoding"] = field.encoding
+            if field.issue not in (None, "unobserved"):
                 code = "invalid_field"
         ref = self.ref(line, span)
         self.append(
@@ -111,18 +152,108 @@ class _Dataset:
         )
         return code
 
+    def _diagnostic(
+        self, index: int, span: Extent, at: int, stop: int, code: str
+    ) -> None:
+        self.append(
+            self.diagnostics,
+            {
+                "source_index": index,
+                "reason": code,
+                "raw_ref": self.ref(Extent(span.artifact_id, at, stop - at), span),
+            },
+        )
+
+    def parse_b2(self, record: SourceRecord, parser: Parser, index: int) -> str:
+        span = record.payload
+        data = self.snapshot.objects[self.snapshot.artifacts[span.artifact_id].sha256]
+        oracle = b2_parser(parser, record)
+        issues: set[str] = set()
+        successes = 0
+        for start, stop, code in b2_records(
+            data, span.offset, span.offset + span.length, parser, record.reason
+        ):
+            self.budget.tick(1 + (stop - start) // 256)
+            if code:
+                pass
+            elif stop - start > parser.record_bytes:
+                code = "record_byte_limit"
+            else:
+                try:
+                    raw = data[start:stop]
+                    parsed = parser.parse(raw, record.name)
+                    if type(parsed) is not Parsed:
+                        raise ParserContract
+                    if parser.parse is not oracle.parse and parsed != oracle.parse(
+                        raw, record.name
+                    ):
+                        raise ParserContract
+                    if not parsed.fields:
+                        raise Malformed
+                    checked_fields(
+                        parser.kind,
+                        parsed.fields,
+                        raw,
+                        self.budget.limits.string_chars,
+                    )
+                    if parsed.problem is not None:
+                        offset, length = parsed.problem
+                        if (
+                            type(offset) is not int
+                            or type(length) is not int
+                            or not (0 <= offset < offset + length <= stop - start)
+                        ):
+                            raise ParserContract
+                except Malformed:
+                    code = "malformed_input"
+                except ParserContract:
+                    code = "parser_contract"
+                except ParserFieldLimit:
+                    code = "record_byte_limit"
+                except (Rejected, MemoryError) as error:
+                    code = _callback_failure(error)
+                except Exception:  # noqa: BLE001 (installed parser failure boundary)
+                    code = "parser_failed"
+                else:
+                    successes += 1
+                    code = self.observe(
+                        parser,
+                        index,
+                        Extent(span.artifact_id, start, stop - start),
+                        span,
+                        parsed.fields,
+                    )
+                    if parsed.problem is not None:
+                        offset, length = parsed.problem
+                        self._diagnostic(
+                            index,
+                            span,
+                            start + offset,
+                            start + offset + length,
+                            "malformed_input",
+                        )
+                        issues.add("malformed_input")
+            if code:
+                issues.add(code)
+                self._diagnostic(index, span, start, stop, code)
+        return _outcome(successes, issues, bool(record.reason))
+
     def parse(self, record: SourceRecord, parser: Parser, index: int) -> str:
         span = record.payload
         if not span.length:
             if record.reason and record.reason != "malformed_input":
                 return "unavailable"
-            if parser.lines and not record.reason:
+            if (
+                parser.lines or parser.kind == "process.enumeration"
+            ) and not record.reason:
                 return "empty"
             self.append(
                 self.diagnostics,
                 {"source_index": index, "reason": "empty_record", "raw_ref": None},
             )
             return "malformed"
+        if parser.kind in B2_FIELDS:
+            return self.parse_b2(record, parser, index)
         data = self.snapshot.objects[self.snapshot.artifacts[span.artifact_id].sha256]
         successes = 0
         issues: set[str] = set()
@@ -158,24 +289,14 @@ class _Dataset:
                     fields = parser.parse(raw, record.name)
                 except Malformed:
                     code = "incomplete_line" if uncertain_end else "malformed_input"
-                except Rejected as error:
-                    if error.diagnostic.code in (
-                        "limit.work",
-                        "limit.time",
-                        "limit.records",
-                        "limit.references",
-                        "limit.metadata",
-                        "limit.nodes",
-                        "limit.memory",
-                    ):
-                        raise Rejected(error.diagnostic.code) from None
-                    code = "parser_failed"
-                except MemoryError:
-                    raise Rejected("limit.memory") from None
+                except (Rejected, MemoryError) as error:
+                    code = _callback_failure(error)
                 except Exception:  # noqa: BLE001 (installed parser failure boundary)
                     code = "parser_failed"
                 else:
                     try:
+                        if type(fields) is not tuple:
+                            raise ParserContract
                         checked_fields(parser.kind, fields, raw)
                     except ParserContract:
                         code = "parser_contract"
@@ -194,20 +315,10 @@ class _Dataset:
                         "raw_ref": self.ref(line, span),
                     },
                 )
-        if not successes and issues.intersection(("parser_failed", "parser_contract")):
-            return "failed"
-        if not successes and "record_byte_limit" in issues:
-            return "limit"
-        if not successes and issues.intersection(
-            ("incomplete_line", "incomplete_record")
-        ):
-            return "partial"
-        if not successes:
-            return "malformed"
         prefix_only = record.open_size is not None and (
             record.file_offset != 0 or span.length < record.open_size
         )
-        return "partial" if issues or record.reason or prefix_only else "parsed"
+        return _outcome(successes, issues, bool(record.reason) or prefix_only)
 
     def consume(self, record: SourceRecord, descriptor: Parser | None) -> None:
         self.budget.refs(1)  # The source carries its own transport extent.
@@ -229,7 +340,7 @@ class _Dataset:
 
 
 def _sources(
-    snapshot: Snapshot, manifest: Document, budget: Budget
+    snapshot: Snapshot, manifest: Document, budget: Budget, version: str = "1.0"
 ) -> tuple[SourceView, ...]:
     context = manifest["context"]
     reference = snapshot.mode != "live"
@@ -245,6 +356,7 @@ def _sources(
     sources = []
     artifacts = sorted(manifest["artifacts"], key=lambda a: a["artifact_id"])
     attempts = {row["attempt_id"]: row for row in manifest["attempts"]}
+    parsers = B2_PARSERS if version == "1.1" else PARSERS
     for artifact in artifacts:
         if reference:
             attempt = attempts[artifact["attempt_id"]]
@@ -256,10 +368,15 @@ def _sources(
                 artifact["method"] == "synthetic" and artifact["source"] in allowed,
                 "unsupported.normalization_profile",
             )
-        for record in records(snapshot, artifact):
+        source_records = (
+            records(snapshot, artifact, framed_names=True)
+            if version == "1.1"
+            else records(snapshot, artifact)
+        )
+        for record in source_records:
             budget.tick()
             budget.rows(1)
-            sources.append((record, selected_parser(artifact, record, PARSERS)))
+            sources.append((record, selected_parser(artifact, record, parsers)))
     return tuple(sources)
 
 
@@ -268,19 +385,20 @@ def _payload(
     budget: Budget,
     manifest: Document | None = None,
     sources: tuple[SourceView, ...] | None = None,
+    version: str = "1.0",
 ) -> Document:
     if manifest is None:
         manifest = decode(snapshot.manifest_bytes, budget.phase())
     if sources is None:
-        sources = _sources(snapshot, manifest, budget.phase())
+        sources = _sources(snapshot, manifest, budget.phase(), version)
     engine = _Dataset(snapshot, budget.phase())
     for record, descriptor in sources:
         engine.consume(record, descriptor)
     artifacts = sorted(manifest["artifacts"], key=lambda a: a["artifact_id"])
     return {
         "format": "linvest.normalized",
-        "version": "1.0",
-        "registry_version": "1.0",
+        "version": version,
+        "registry_version": version,
         "sensitivity": "restricted",
         "plan": manifest["plan"],
         "attempts": manifest["attempts"],
@@ -291,7 +409,7 @@ def _payload(
         "capture_reasons": manifest["reasons"],
         "context": manifest["context"],
         "config": asdict(budget.limits),
-        "parsers": parser_descriptors(PARSERS),
+        "parsers": parser_descriptors(B2_PARSERS if version == "1.1" else PARSERS),
         "coverage": coverage(snapshot, artifacts),
         "artifacts": artifacts,
         "sources": engine.sources,
@@ -300,19 +418,32 @@ def _payload(
     }
 
 
+_NORMALIZATION_LIMITS = NormalizationLimits()
+
+
 def normalize(
     case: int,
     bundle: str,
-    limits: Limits = DEFAULT_LIMITS,
+    limits: Limits = _NORMALIZATION_LIMITS,
     expected_manifest_sha256: str | None = None,
+    *,
+    version: str | None = None,
 ) -> Replay:
+    require(version in (None, "1.0", "1.1"), "unsupported.normalized_version")
     budget = Budget(limits)
+    input_limits = limits.for_original()
+    input_budget = (
+        budget.phase(input_limits) if input_limits != budget.limits else budget
+    )
     storage.check_case(case)
     with storage.folder(case, "bundles") as bundles:
-        snapshot = verified(bundles, bundle, budget, expected_manifest_sha256)
+        snapshot = verified(bundles, bundle, input_budget, expected_manifest_sha256)
+    version = version or ("1.1" if snapshot.mode == "live" else "1.0")
+    if version == "1.0":
+        budget = input_budget
     manifest = decode(snapshot.manifest_bytes, budget.phase())
-    sources = _sources(snapshot, manifest, budget.phase())
-    payload = _payload(snapshot, budget, deepcopy(manifest), sources)
+    sources = _sources(snapshot, manifest, budget.phase(), version)
+    payload = _payload(snapshot, budget, deepcopy(manifest), sources, version)
     document = {"payload": payload, "payload_sha256": "0" * 64}
     nodes = check_canonical_values(document, budget.phase())
     wire, digest = _wire(payload, budget)
@@ -321,8 +452,11 @@ def normalize(
     require(nodes <= budget.remaining, "limit.work")
     budget.tick(nodes)
     validation = budget.phase()
-    validate_schema(document, "normalized", validation)
-    validate_payload(payload, snapshot, manifest, PARSERS, sources, validation)
+    validate_schema(
+        document, "normalized-1.1" if version == "1.1" else "normalized", validation
+    )
+    parsers = B2_PARSERS if version == "1.1" else PARSERS
+    validate_payload(payload, snapshot, manifest, parsers, sources, validation)
     result = Replay(
         "normalized-" + storage.token(),
         snapshot.manifest_sha256,

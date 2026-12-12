@@ -39,8 +39,29 @@ class Limits:
             if type(value) is not int or not 1 <= value <= cast(int, f.default):
                 raise ValueError(f.name)
 
+    def for_original(self) -> Limits:
+        """Apply the original and acquisition ceilings to processing limits."""
+        if type(self) is Limits:
+            return self
+        return Limits(
+            **{
+                field.name: min(
+                    getattr(self, field.name), getattr(DEFAULT_LIMITS, field.name)
+                )
+                for field in fields(Limits)
+            }
+        )
+
 
 DEFAULT_LIMITS = Limits()
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizationLimits(Limits):
+    """Normalized 1.1 output ceilings. Original admission still uses Limits."""
+
+    nodes: int = 98304
+    work: int = 196608
 
 
 @dataclass(frozen=True)
@@ -79,9 +100,9 @@ class Budget:
         if self.parent is None:
             require(time.monotonic() <= self.deadline, "limit.time")
 
-    def phase(self) -> Budget:
+    def phase(self, limits: Limits | None = None) -> Budget:
         """Start fresh document counters under the same work and time budget."""
-        return Budget(self.limits, self)
+        return Budget(limits or self.limits, self)
 
     def refs(self, number: int) -> None:
         self.references += number
@@ -285,18 +306,26 @@ def decode_with_framing_work(
 
 @cache
 def validator(
-    kind: Literal["manifest", "analysis", "normalized"],
+    kind: Literal["manifest", "analysis", "normalized", "normalized-1.1"],
 ) -> Draft202012Validator:
     def load(name: str) -> Document:
-        path = files("linvest").joinpath("schemas", name + "-1.0.json")
+        filename = (
+            "normalized-1.1.json" if name == "normalized-1.1" else name + "-1.0.json"
+        )
+        path = files("linvest").joinpath("schemas", filename)
         return dict(json.loads(path.read_bytes()))
 
     common = load("common")
     registry = Registry().with_resource(common["$id"], Resource.from_contents(common))
-    if kind == "normalized":
+    if kind in ("normalized", "normalized-1.1"):
         manifest = load("manifest")
         registry = registry.with_resource(
             manifest["$id"], Resource.from_contents(manifest)
+        )
+    if kind == "normalized-1.1":
+        historical = load("normalized")
+        registry = registry.with_resource(
+            historical["$id"], Resource.from_contents(historical)
         )
     checker = FormatChecker(formats=[])
 
@@ -397,7 +426,7 @@ def structure(doc: Document, kind: Kind, budget: Budget) -> None:
 
 def validate_schema(
     doc: Document,
-    kind: Literal["manifest", "analysis", "normalized"],
+    kind: Literal["manifest", "analysis", "normalized", "normalized-1.1"],
     budget: Budget,
 ) -> None:
     budget.tick()

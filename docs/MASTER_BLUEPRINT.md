@@ -145,3 +145,16 @@ work budget and deadline. Verified source binding, canonical wire bytes,
 effective limit fields and the original and analysis contracts retain their
 approved meanings. Any later increase in parser expansion requires measured
 qualification under its intended workload. [M10-B1 measurements and policy](M10B1_Normalization_Capacity.md)
+
+### M10-B2 normalized 1.1 under D06–D08
+
+The maintainer authorized compatible normalized-contract evolution and measured
+normalization-specific capacity changes at `b75093d`. The new kinds require
+normalized 1.1 because the 1.0 schema closes observation kinds and field sets.
+Live originals default to 1.1. The 1.0 schema, registry and legacy regeneration
+path remain installed. Original verification retains its approved input ceilings
+and contributes to the invocation-wide work and deadline. The new contract
+binds each sample to the verified acquisition record and keeps identity
+components scoped to that sample. Implementation and qualification are
+submitted for maintainer review.
+[Source contract and measurements](M10B2_Host_Process_Namespace_Parsers.md)

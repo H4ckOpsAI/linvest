@@ -6,7 +6,16 @@ from dataclasses import asdict
 from hashlib import sha256
 
 from .contract import Budget, Document, Rejected, deterministic_bytes, require
-from .normal_parsers import FIELD_TYPES, Field, Parser
+from .normal_parsers import (
+    B2_FIELDS,
+    FIELD_TYPES,
+    Field,
+    Malformed,
+    Parsed,
+    Parser,
+    b2_parser,
+    b2_records,
+)
 from .normal_sources import Extent, SourceRecord
 from .reader import Snapshot
 
@@ -47,9 +56,20 @@ def _claim(
     )
 
 
-def checked_fields(kind: str, fields: tuple[Field, ...], raw: bytes) -> None:
-    expected = FIELD_TYPES.get(kind)
-    if expected is None or type(fields) is not tuple or len(fields) != len(expected):
+class ParserFieldLimit(ValueError):
+    """A field exceeds the configured output string bound."""
+
+
+def checked_fields(
+    kind: str, fields: tuple[Field, ...], raw: bytes, string_chars: int = 4096
+) -> None:
+    advanced = kind in B2_FIELDS
+    expected = B2_FIELDS[kind] if advanced else FIELD_TYPES[kind]
+    if (
+        type(fields) is not tuple
+        or not fields
+        or (len(fields) > len(expected) if advanced else len(fields) != len(expected))
+    ):
         raise ParserContract
     seen: set[str] = set()
     for field in fields:
@@ -66,7 +86,9 @@ def checked_fields(kind: str, fields: tuple[Field, ...], raw: bytes) -> None:
             or (field.issue is not None and type(field.issue) is not str)
         ):
             raise ParserContract
-        if not _claim(
+        if advanced:
+            _check_b2_field(field, expected[field.name], string_chars)
+        elif field.encoding is not None or not _claim(
             kind,
             field.name,
             field.value,
@@ -75,6 +97,96 @@ def checked_fields(kind: str, fields: tuple[Field, ...], raw: bytes) -> None:
         ):
             raise ParserContract
         seen.add(field.name)
+
+
+def _check_b2_field(field: Field, expected: object, string_chars: int) -> None:
+    if field.issue is not None:
+        if (
+            field.value is not None
+            or field.encoding is not None
+            or field.issue
+            not in (
+                "absent",
+                "invalid_integer",
+                "duplicate_field",
+                "malformed_value",
+                "unsupported_value",
+            )
+            or bool(field.length) != (field.issue != "absent")
+        ):
+            raise ParserContract
+        return
+    if (
+        type(field.value) is not expected
+        or not field.length
+        or field.encoding not in (None, "latin-1")
+        or field.encoding is not None
+        and not isinstance(field.value, str)
+        or isinstance(field.value, tuple)
+        and (
+            not 1 <= len(field.value) <= 32
+            or any(type(item) is not int for item in field.value)
+        )
+    ):
+        raise ParserContract
+    if isinstance(field.value, str) and len(field.value) > string_chars:
+        raise ParserFieldLimit
+
+
+def _b2_fields(
+    record: SourceRecord,
+    parser: Parser,
+    line: Extent,
+    snapshot: Snapshot,
+    budget: Budget,
+) -> Parsed:
+    # Select the oracle from the trusted installed policy. Independently
+    # rederive the fields and exact lexical boundaries from immutable bytes.
+    oracle = b2_parser(parser, record)
+    span = record.payload
+    data = snapshot.objects[snapshot.artifacts[span.artifact_id].sha256]
+    budget.tick(1 + line.length // 256)
+    start, stop = line.offset, line.offset + line.length
+    end = span.offset + span.length
+    if oracle.lines:
+        boundary = (
+            (start == span.offset or data[start - 1] == 10)
+            and stop < end
+            and data[stop] == 10
+            and data.find(b"\n", start, stop) == -1
+        )
+    else:
+        boundary = any(
+            at == start and until == stop and not issue
+            for at, until, issue in b2_records(
+                data, span.offset, end, oracle, record.reason
+            )
+        )
+    if not boundary:
+        raise Rejected("normalization.record")
+    try:
+        parsed = oracle.parse(
+            data[line.offset : line.offset + line.length], record.name
+        )
+    except Malformed:
+        raise Rejected("normalization.field") from None
+    if not isinstance(parsed, Parsed) or not parsed.fields:
+        raise Rejected("normalization.field")
+    return parsed
+
+
+def _b2_matches(field: Field, row: Document, line: Extent) -> bool:
+    reference = (
+        Extent(line.artifact_id, line.offset + field.offset, field.length).document()
+        if field.length
+        else None
+    )
+    return (
+        row["value"] == field.wire_value
+        and row["reason"] == field.issue
+        and row["raw_ref"] == reference
+        and row.get("encoding") == field.encoding
+    )
 
 
 def selected_parser(
@@ -178,7 +290,8 @@ def validate_payload(
                 and (
                     span.length > 0
                     if status == "parsed"
-                    else parser.lines and span.length == 0
+                    else (parser.lines or parser.kind == "process.enumeration")
+                    and span.length == 0
                 ),
                 "normalization.source_status",
             )
@@ -210,7 +323,12 @@ def validate_payload(
             raise Rejected("normalization.kind")
         line = Extent(**row["raw_ref"])
         require(
-            line.length <= min(parser.record_bytes, budget.limits.string_chars),
+            line.length
+            <= (
+                parser.record_bytes
+                if parser.kind in B2_FIELDS
+                else min(parser.record_bytes, budget.limits.string_chars)
+            ),
             "normalization.record_size",
         )
         line_bytes = reference(line, span)
@@ -221,6 +339,24 @@ def validate_payload(
         )
         identities.add(identity)
         observed.add(row["source_index"])
+        if parser.kind in B2_FIELDS:
+            record = verified_sources[row["source_index"]][0]
+            parsed = _b2_fields(record, parser, line, snapshot, budget)
+            require(
+                set(row["fields"]) == {f.name for f in parsed.fields}
+                and all(
+                    _b2_matches(f, row["fields"][f.name], line) for f in parsed.fields
+                ),
+                "normalization.field",
+            )
+            require(
+                status == "partial"
+                or parsed.problem is None
+                and all(f.issue is None for f in parsed.fields),
+                "normalization.source_status",
+            )
+            budget.refs(sum(f.length > 0 for f in parsed.fields))
+            continue
         for name, field in row["fields"].items():
             raw_ref = field["raw_ref"]
             raw = None
@@ -235,18 +371,36 @@ def validate_payload(
                 "normalization.field",
             )
 
+    diagnosed: dict[int, set[str]] = {}
     for row in payload["diagnostics"]:
         span, parser, status = source(row)
         require(
             parser is not None and status not in ("parsed", "empty", "unavailable"),
             "normalization.diagnostic",
         )
+        diagnosed.setdefault(row["source_index"], set()).add(row["reason"])
         if row["raw_ref"] is None:
             require(span.length == 0, "normalization.diagnostic")
         else:
             reference(Extent(**row["raw_ref"]), span)
-    for index, row in enumerate(rows):
-        require(
-            row["status"] != "parsed" or index in observed,
-            "normalization.source_status",
-        )
+    for index, (row, (record, parser)) in enumerate(
+        zip(rows, verified_sources, strict=True)
+    ):
+        status = row["status"]
+        require(status != "parsed" or index in observed, "normalization.source_status")
+        if parser is not None and parser.kind in B2_FIELDS:
+            codes = diagnosed.get(index, set())
+            require(
+                (status in ("parsed", "empty") and not codes)
+                or (status == "partial" and bool(record.reason or codes))
+                or (
+                    status == "failed"
+                    and bool(codes & {"parser_contract", "parser_failed"})
+                )
+                or (status == "limit" and "record_byte_limit" in codes)
+                or (
+                    status == "malformed"
+                    and bool(codes & {"malformed_input", "empty_record"})
+                ),
+                "normalization.source_status",
+            )

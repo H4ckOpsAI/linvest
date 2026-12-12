@@ -1,4 +1,4 @@
-"""Installed M10-A source grammars. Byte positions below are record-relative."""
+"""Versioned installed source grammars. Byte positions below are record-relative."""
 
 import re
 from collections.abc import Callable, Iterable
@@ -7,9 +7,13 @@ from hashlib import sha256
 from types import MappingProxyType
 
 from . import live_sources, system_policy
+from . import normal_linux as linux
 from .contract import Document, deterministic_bytes
 from .live_framing import BOOT
-from .normal_sources import SOURCE_TYPES, VOLATILE
+from .normal_linux import Field, Malformed, Parsed
+from .normal_sources import SOURCE_TYPES, VOLATILE, SourceRecord
+
+__all__ = ["Field", "Malformed", "Parsed"]
 
 FIELD_TYPES: dict[str, dict[str, type[str] | type[int] | None]] = {
     "host.boot": {"boot_id": str},
@@ -26,19 +30,6 @@ FIELD_TYPES: dict[str, dict[str, type[str] | type[int] | None]] = {
         "timezone": None,
     },
 }
-
-
-@dataclass(frozen=True, slots=True)
-class Field:
-    name: str
-    value: str | int | None
-    offset: int
-    length: int
-    issue: str | None = None
-
-
-class Malformed(ValueError):
-    """The selected source record does not meet the installed grammar."""
 
 
 def boot(raw: bytes, name: str) -> tuple[Field, ...]:
@@ -135,7 +126,7 @@ class Parser:
     kind: str
     lines: bool
     record_bytes: int
-    parse: Callable[[bytes, str], tuple[Field, ...]]
+    parse: Callable[[bytes, str], tuple[Field, ...] | Parsed]
 
     source_type: str = "reference"
     partial_tail: bool = False
@@ -170,7 +161,7 @@ def registry(
         if (
             descriptor.source_type not in SOURCE_TYPES
             or descriptor.source_type == "unavailable"
-            or descriptor.kind not in FIELD_TYPES
+            or descriptor.kind not in FIELD_TYPES.keys() | B2_FIELDS.keys()
             or not descriptor.selectors
             or descriptor.record_bytes <= 0
             or descriptor.partial_tail
@@ -186,6 +177,56 @@ def registry(
                 raise ValueError("ambiguous selector")
             mapping[key] = descriptor
     return MappingProxyType(mapping)
+
+
+# Field shape for the closed 1.1 schema and the callback boundary.
+FieldType = type[str] | type[int] | type[tuple[int, ...]]
+B2_FIELDS: dict[str, dict[str, FieldType]] = {
+    "host.kernel_release": {"release": str},
+    "host.architecture": {"architecture": str},
+    "host.distribution": dict.fromkeys(linux.OS_KEYS.values(), str),
+    "host.uptime": {"uptime_seconds": str, "idle_seconds": str},
+    "worker.pid": {"pid": int},
+    "worker.euid": {"effective_uid": int},
+    "process.status": {
+        **dict.fromkeys(
+            (*linux.STATUS_TEXT.values(), *linux.STATUS_KEYS[b"State"]), str
+        ),
+        **dict.fromkeys(linux.CAPABILITIES.values(), str),
+        **dict.fromkeys((name for name, _, _ in linux.STATUS_NUMBERS.values()), int),
+        **dict.fromkeys(linux.STATUS_LISTS.values(), tuple),
+        **dict.fromkeys(
+            (n for group in linux.CREDENTIALS.values() for n in group), int
+        ),
+    },
+    "proc.self": {"pid": int},
+    "proc.mount_flags": {"flags": str},
+    "proc.mount": {
+        **dict.fromkeys(("mount_id", "parent_mount_id", "visibility_gid"), int),
+        **dict.fromkeys(
+            (
+                "device",
+                "root",
+                "mount_point",
+                "mount_options",
+                "filesystem",
+                "mount_source",
+                "super_options",
+                "hidepid",
+                "subset",
+            ),
+            str,
+        ),
+    },
+    "process.enumeration": {"selected_pids": tuple},
+    "process.stat": {
+        **dict.fromkeys(("pid", "parent_pid", "process_group_id", "session_id"), int),
+        **dict.fromkeys(("comm", "state", "start_ticks"), str),
+    },
+    "process.comm": {"comm": str},
+    "process.executable_link": {"target": str, "deleted_marker": str},
+    "namespace.link": {"namespace_type": str, "namespace_id": int},
+}
 
 
 PARSERS = registry(
@@ -252,3 +293,179 @@ PARSERS = registry(
         ),
     )
 )
+
+
+def _volatile(
+    identifier: str,
+    selectors: tuple[str, ...],
+    kind: str,
+    limit: int,
+    parse: Callable[[bytes, str], Parsed],
+    *,
+    lines: bool = False,
+) -> Parser:
+    return Parser(
+        "linux." + identifier,
+        "1.0",
+        VOLATILE,
+        "1",
+        selectors,
+        kind,
+        lines,
+        limit,
+        parse,
+        "volatile",
+    )
+
+
+B2_PARSERS = registry(
+    (
+        *(
+            parser
+            for parser in dict.fromkeys(PARSERS.values())
+            if parser.identifier != "linux.stat"
+        ),
+        _volatile(
+            "kernel_release",
+            ("kernel.release",),
+            "host.kernel_release",
+            65,
+            linux.release,
+        ),
+        _volatile("kernel_arch", ("kernel.arch",), "host.architecture", 64, linux.arch),
+        _volatile(
+            "os_release",
+            ("os-release",),
+            "host.distribution",
+            live_sources.SMALL,
+            linux.distribution,
+        ),
+        _volatile("uptime", ("uptime",), "host.uptime", 64, linux.uptime),
+        _volatile(
+            "worker_pid",
+            ("worker.pid",),
+            "worker.pid",
+            10,
+            linux.scalar_number("pid", 1, linux.PID_MAX),
+        ),
+        _volatile(
+            "worker_euid",
+            ("worker.euid",),
+            "worker.euid",
+            10,
+            linux.scalar_number("effective_uid", 0, linux.ID_MAX),
+        ),
+        _volatile(
+            "status",
+            ("worker.status", "status"),
+            "process.status",
+            live_sources.SMALL,
+            linux.status,
+        ),
+        _volatile(
+            "proc_self",
+            ("proc.self",),
+            "proc.self",
+            10,
+            linux.scalar_number("pid", 1, linux.PID_MAX),
+        ),
+        _volatile("proc_flags", ("proc.flags",), "proc.mount_flags", 20, linux.flags),
+        _volatile(
+            "mountinfo",
+            ("proc.mountinfo",),
+            "proc.mount",
+            live_sources.SMALL,
+            linux.mountinfo,
+            lines=True,
+        ),
+        _volatile(
+            "pid_entries",
+            ("pid.entries",),
+            "process.enumeration",
+            live_sources.PID_LIMIT * 11 - 1,
+            linux.pid_entries,
+        ),
+        _volatile(
+            "stat_sample",
+            ("stat.before", "stat.after"),
+            "process.stat",
+            live_sources.SMALL,
+            linux.stat_sample,
+        ),
+        _volatile(
+            "comm", ("comm",), "process.comm", live_sources.COMM_BYTES, linux.comm
+        ),
+        _volatile(
+            "exe_link",
+            ("exe", "exe.after"),
+            "process.executable_link",
+            live_sources.LINK_BYTES,
+            linux.executable,
+        ),
+        _volatile(
+            "namespace",
+            (
+                "worker.ns.pid",
+                "worker.ns.net",
+                "worker.ns.mnt",
+                "proc.pid1.ns.pid",
+                "ns.pid",
+                "ns.net",
+                "ns.mnt",
+                "net.after",
+            ),
+            "namespace.link",
+            live_sources.NS_BYTES,
+            linux.namespace,
+        ),
+    )
+)
+
+
+def b2_parser(parser: Parser, record: SourceRecord) -> Parser:
+    return B2_PARSERS[parser.format, parser.format_version, record.selector]
+
+
+def b2_records(
+    data: bytes, start: int, end: int, parser: Parser, reason: str
+) -> Iterable[tuple[int, int, str]]:
+    """Return admissible record ranges or exact ranges for skipped records."""
+    if parser.lines:
+        while start < end:
+            newline = data.find(b"\n", start, end)
+            if newline < 0:
+                yield start, end, "incomplete_line" if reason else "malformed_input"
+                break
+            yield (
+                (start, newline, "")
+                if newline > start
+                else (start, start + 1, "malformed_input")
+            )
+            start = newline + 1
+        return
+    if parser.kind == "process.status" or (
+        parser.kind == "host.distribution" and reason
+    ):
+        # Linux status lines are LF-terminated. A vendor assignment can end
+        # at a successful EOF, but a failed read cannot establish that boundary.
+        stop = max(start, data.rfind(b"\n", start, end) + 1)
+        if stop > start:
+            yield start, stop, ""
+        if stop < end:
+            yield stop, end, "incomplete_line"
+        return
+    if (
+        reason
+        and parser.kind != "process.enumeration"
+        and not (
+            parser.kind == "process.stat"
+            and reason in ("source_changed", "malformed_input")
+        )
+    ):
+        yield (
+            start,
+            end,
+            "malformed_input" if reason == "malformed_input" else "incomplete_record",
+        )
+        return
+    yield start, end, ""

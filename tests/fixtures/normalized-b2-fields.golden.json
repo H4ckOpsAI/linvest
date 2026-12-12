@@ -1,0 +1,971 @@
+{
+  "42/comm": [
+    [
+      "process.comm",
+      {
+        "comm": [
+          " comm )ÿ\n",
+          "20636f6d6d2029ff0a",
+          null,
+          "latin-1"
+        ]
+      }
+    ]
+  ],
+  "42/exe": [
+    [
+      "process.executable_link",
+      {
+        "deleted_marker": [
+          " (deleted)",
+          "202864656c6574656429",
+          null,
+          null
+        ],
+        "target": [
+          "/old path/aÿ (deleted)",
+          "2f6f6c6420706174682f61ff202864656c6574656429",
+          null,
+          "latin-1"
+        ]
+      }
+    ]
+  ],
+  "42/exe.after": [
+    [
+      "process.executable_link",
+      {
+        "target": [
+          "/new path",
+          "2f6e65772070617468",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "42/net.after": [
+    [
+      "namespace.link",
+      {
+        "namespace_id": [
+          700,
+          "373030",
+          null,
+          null
+        ],
+        "namespace_type": [
+          "net",
+          "6e6574",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "42/ns.mnt": [
+    [
+      "namespace.link",
+      {
+        "namespace_id": [
+          800,
+          "383030",
+          null,
+          null
+        ],
+        "namespace_type": [
+          "mnt",
+          "6d6e74",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "42/ns.net": [
+    [
+      "namespace.link",
+      {
+        "namespace_id": [
+          4294967295,
+          "34323934393637323935",
+          null,
+          null
+        ],
+        "namespace_type": [
+          "net",
+          "6e6574",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "42/ns.pid": [
+    [
+      "namespace.link",
+      {
+        "namespace_id": [
+          500,
+          "353030",
+          null,
+          null
+        ],
+        "namespace_type": [
+          "pid",
+          "706964",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "42/stat.after": [
+    [
+      "process.stat",
+      {
+        "comm": [
+          " (demo)\n job",
+          "202864656d6f290a206a6f62",
+          null,
+          null
+        ],
+        "parent_pid": [
+          0,
+          "30",
+          null,
+          null
+        ],
+        "pid": [
+          42,
+          "3432",
+          null,
+          null
+        ],
+        "process_group_id": [
+          42,
+          "30303432",
+          null,
+          null
+        ],
+        "session_id": [
+          1,
+          "30303031",
+          null,
+          null
+        ],
+        "start_ticks": [
+          "0",
+          "30",
+          null,
+          null
+        ],
+        "state": [
+          "Z",
+          "5a",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "42/stat.before": [
+    [
+      "process.stat",
+      {
+        "comm": [
+          " (demo)\n job",
+          "202864656d6f290a206a6f62",
+          null,
+          null
+        ],
+        "parent_pid": [
+          0,
+          "30",
+          null,
+          null
+        ],
+        "pid": [
+          42,
+          "3432",
+          null,
+          null
+        ],
+        "process_group_id": [
+          42,
+          "30303432",
+          null,
+          null
+        ],
+        "session_id": [
+          1,
+          "30303031",
+          null,
+          null
+        ],
+        "start_ticks": [
+          "18446744073709551615",
+          "3138343436373434303733373039353531363135",
+          null,
+          null
+        ],
+        "state": [
+          "S",
+          "53",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "42/status": [
+    [
+      "process.status",
+      {
+        "cap_ambient": [
+          "0000000000000000",
+          "30303030303030303030303030303030",
+          null,
+          null
+        ],
+        "cap_bounding": [
+          "0000000000000040",
+          "30303030303030303030303030303430",
+          null,
+          null
+        ],
+        "cap_effective": [
+          "0000000000000000",
+          "30303030303030303030303030303030",
+          null,
+          null
+        ],
+        "cap_inheritable": [
+          "0000000000000000",
+          "30303030303030303030303030303030",
+          null,
+          null
+        ],
+        "cap_permitted": [
+          "0000000000000040",
+          "30303030303030303030303030303430",
+          null,
+          null
+        ],
+        "gid_effective": [
+          5,
+          "35",
+          null,
+          null
+        ],
+        "gid_filesystem": [
+          7,
+          "30303037",
+          null,
+          null
+        ],
+        "gid_real": [
+          4,
+          "34",
+          null,
+          null
+        ],
+        "gid_saved": [
+          6,
+          "36",
+          null,
+          null
+        ],
+        "name": [
+          "   test\\nworker",
+          "202020746573745c6e776f726b6572",
+          null,
+          null
+        ],
+        "namespace_pids": [
+          [
+            42,
+            7
+          ],
+          "34320937",
+          null,
+          null
+        ],
+        "namespace_process_group_ids": [
+          [
+            0,
+            8
+          ],
+          "300938",
+          null,
+          null
+        ],
+        "namespace_session_ids": [
+          [
+            0,
+            9
+          ],
+          "300939",
+          null,
+          null
+        ],
+        "namespace_thread_group_ids": [
+          [
+            42,
+            7
+          ],
+          "34320937",
+          null,
+          null
+        ],
+        "no_new_privs": [
+          1,
+          "31",
+          null,
+          null
+        ],
+        "parent_pid": [
+          0,
+          "30",
+          null,
+          null
+        ],
+        "pid": [
+          42,
+          "3432",
+          null,
+          null
+        ],
+        "seccomp": [
+          2,
+          "32",
+          null,
+          null
+        ],
+        "seccomp_filters": [
+          1,
+          "31",
+          null,
+          null
+        ],
+        "state": [
+          "R",
+          "52",
+          null,
+          null
+        ],
+        "state_description": [
+          "running",
+          "72756e6e696e67",
+          null,
+          null
+        ],
+        "thread_group_id": [
+          42,
+          "3432",
+          null,
+          null
+        ],
+        "threads": [
+          2,
+          "32",
+          null,
+          null
+        ],
+        "uid_effective": [
+          2,
+          "32",
+          null,
+          null
+        ],
+        "uid_filesystem": [
+          4294967295,
+          "34323934393637323935",
+          null,
+          null
+        ],
+        "uid_real": [
+          1,
+          "30303031",
+          null,
+          null
+        ],
+        "uid_saved": [
+          3,
+          "33",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "boot.id": [
+    [
+      "host.boot",
+      {
+        "boot_id": [
+          "01234567-89ab-cdef-0123-456789abcdef",
+          "30313233343536372d383961622d636465662d303132332d343536373839616263646566",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "kernel.arch": [
+    [
+      "host.architecture",
+      {
+        "architecture": [
+          "x86_64",
+          "7838365f3634",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "kernel.release": [
+    [
+      "host.kernel_release",
+      {
+        "release": [
+          "7.2.15-fixture",
+          "372e322e31352d66697874757265",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "os-release": [
+    [
+      "host.distribution",
+      {
+        "build_id": [
+          "new image",
+          "276e657720696d61676527",
+          null,
+          null
+        ],
+        "id_like": [
+          "debian linux",
+          "2264656269616e206c696e757822",
+          null,
+          null
+        ],
+        "name": [
+          "Test Linux",
+          "2754657374204c696e757827",
+          null,
+          null
+        ],
+        "os_id": [
+          "test-linux",
+          "746573742d6c696e7578",
+          null,
+          null
+        ],
+        "pretty_name": [
+          "Test \"Tier\" $12",
+          "2254657374205c22546965725c22205c24313222",
+          null,
+          null
+        ],
+        "version_id": [
+          "12.3",
+          "2231322e3322",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "pid.entries": [
+    [
+      "process.enumeration",
+      {
+        "selected_pids": [
+          [
+            42
+          ],
+          "3432",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "proc.flags": [
+    [
+      "proc.mount_flags",
+      {
+        "flags": [
+          "18446744073709551615",
+          "3138343436373434303733373039353531363135",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "proc.mountinfo": [
+    [
+      "proc.mount",
+      {
+        "device": [
+          "0:8",
+          "303a38",
+          null,
+          null
+        ],
+        "filesystem": [
+          "proc",
+          "70726f63",
+          null,
+          null
+        ],
+        "hidepid": [
+          "2",
+          "32",
+          null,
+          null
+        ],
+        "mount_id": [
+          36,
+          "3336",
+          null,
+          null
+        ],
+        "mount_options": [
+          "rw,nosuid",
+          "72772c6e6f73756964",
+          null,
+          null
+        ],
+        "mount_point": [
+          "/proc",
+          "2f70726f63",
+          null,
+          null
+        ],
+        "mount_source": [
+          "proc",
+          "70726f63",
+          null,
+          null
+        ],
+        "parent_mount_id": [
+          35,
+          "3335",
+          null,
+          null
+        ],
+        "root": [
+          "/",
+          "2f",
+          null,
+          null
+        ],
+        "subset": [
+          "pid",
+          "706964",
+          null,
+          null
+        ],
+        "super_options": [
+          "rw,hidepid=2,gid=0017,subset=pid",
+          "72772c686964657069643d322c6769643d303031372c7375627365743d706964",
+          null,
+          null
+        ],
+        "visibility_gid": [
+          17,
+          "30303137",
+          null,
+          null
+        ]
+      }
+    ],
+    [
+      "proc.mount",
+      {
+        "device": [
+          "0:8",
+          "303a38",
+          null,
+          null
+        ],
+        "filesystem": [
+          "proc",
+          "70726f63",
+          null,
+          null
+        ],
+        "hidepid": [
+          "invisible",
+          "696e76697369626c65",
+          null,
+          null
+        ],
+        "mount_id": [
+          37,
+          "3337",
+          null,
+          null
+        ],
+        "mount_options": [
+          "ro",
+          "726f",
+          null,
+          null
+        ],
+        "mount_point": [
+          "/proc",
+          "2f70726f63",
+          null,
+          null
+        ],
+        "mount_source": [
+          "proc",
+          "70726f63",
+          null,
+          null
+        ],
+        "parent_mount_id": [
+          36,
+          "3336",
+          null,
+          null
+        ],
+        "root": [
+          "/sub\\040view",
+          "2f7375625c30343076696577",
+          null,
+          null
+        ],
+        "super_options": [
+          "rw,hidepid=invisible",
+          "72772c686964657069643d696e76697369626c65",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "proc.pid1.ns.pid": [
+    [
+      "namespace.link",
+      {
+        "namespace_id": [
+          500,
+          "353030",
+          null,
+          null
+        ],
+        "namespace_type": [
+          "pid",
+          "706964",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "proc.self": [
+    [
+      "proc.self",
+      {
+        "pid": [
+          42,
+          "3432",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "uptime": [
+    [
+      "host.uptime",
+      {
+        "idle_seconds": [
+          "45678.99",
+          "34353637382e3939",
+          null,
+          null
+        ],
+        "uptime_seconds": [
+          "12.30",
+          "31322e3330",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "worker.euid": [
+    [
+      "worker.euid",
+      {
+        "effective_uid": [
+          4294967295,
+          "34323934393637323935",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "worker.ns.mnt": [
+    [
+      "namespace.link",
+      {
+        "namespace_id": [
+          800,
+          "383030",
+          null,
+          null
+        ],
+        "namespace_type": [
+          "mnt",
+          "6d6e74",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "worker.ns.net": [
+    [
+      "namespace.link",
+      {
+        "namespace_id": [
+          4294967295,
+          "34323934393637323935",
+          null,
+          null
+        ],
+        "namespace_type": [
+          "net",
+          "6e6574",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "worker.ns.pid": [
+    [
+      "namespace.link",
+      {
+        "namespace_id": [
+          600,
+          "363030",
+          null,
+          null
+        ],
+        "namespace_type": [
+          "pid",
+          "706964",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "worker.pid": [
+    [
+      "worker.pid",
+      {
+        "pid": [
+          7,
+          "37",
+          null,
+          null
+        ]
+      }
+    ]
+  ],
+  "worker.status": [
+    [
+      "process.status",
+      {
+        "cap_ambient": [
+          "0000000000000000",
+          "30303030303030303030303030303030",
+          null,
+          null
+        ],
+        "cap_bounding": [
+          "0000000000000040",
+          "30303030303030303030303030303430",
+          null,
+          null
+        ],
+        "cap_effective": [
+          "0000000000000000",
+          "30303030303030303030303030303030",
+          null,
+          null
+        ],
+        "cap_inheritable": [
+          "0000000000000000",
+          "30303030303030303030303030303030",
+          null,
+          null
+        ],
+        "cap_permitted": [
+          "0000000000000040",
+          "30303030303030303030303030303430",
+          null,
+          null
+        ],
+        "gid_effective": [
+          5,
+          "35",
+          null,
+          null
+        ],
+        "gid_filesystem": [
+          7,
+          "30303037",
+          null,
+          null
+        ],
+        "gid_real": [
+          4,
+          "34",
+          null,
+          null
+        ],
+        "gid_saved": [
+          6,
+          "36",
+          null,
+          null
+        ],
+        "name": [
+          "   test\\nworker",
+          "202020746573745c6e776f726b6572",
+          null,
+          null
+        ],
+        "namespace_pids": [
+          [
+            7,
+            7
+          ],
+          "370937",
+          null,
+          null
+        ],
+        "namespace_process_group_ids": [
+          [
+            0,
+            8
+          ],
+          "300938",
+          null,
+          null
+        ],
+        "namespace_session_ids": [
+          [
+            0,
+            9
+          ],
+          "300939",
+          null,
+          null
+        ],
+        "namespace_thread_group_ids": [
+          [
+            7,
+            7
+          ],
+          "370937",
+          null,
+          null
+        ],
+        "no_new_privs": [
+          1,
+          "31",
+          null,
+          null
+        ],
+        "parent_pid": [
+          0,
+          "30",
+          null,
+          null
+        ],
+        "pid": [
+          7,
+          "37",
+          null,
+          null
+        ],
+        "seccomp": [
+          2,
+          "32",
+          null,
+          null
+        ],
+        "seccomp_filters": [
+          1,
+          "31",
+          null,
+          null
+        ],
+        "state": [
+          "R",
+          "52",
+          null,
+          null
+        ],
+        "state_description": [
+          "running",
+          "72756e6e696e67",
+          null,
+          null
+        ],
+        "thread_group_id": [
+          7,
+          "37",
+          null,
+          null
+        ],
+        "threads": [
+          2,
+          "32",
+          null,
+          null
+        ],
+        "uid_effective": [
+          2,
+          "32",
+          null,
+          null
+        ],
+        "uid_filesystem": [
+          4294967295,
+          "34323934393637323935",
+          null,
+          null
+        ],
+        "uid_real": [
+          1,
+          "30303031",
+          null,
+          null
+        ],
+        "uid_saved": [
+          3,
+          "33",
+          null,
+          null
+        ]
+      }
+    ]
+  ]
+}

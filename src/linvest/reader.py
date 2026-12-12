@@ -94,6 +94,9 @@ def _verify_bundle(
     budget: Budget,
     expected_manifest_sha256: str | None,
 ) -> Verification:
+    input_limits = budget.limits.for_original()
+    if input_limits != budget.limits:
+        budget = budget.phase(input_limits)
     result = Verification(
         authenticity_reference="unchecked"
         if expected_manifest_sha256 is not None

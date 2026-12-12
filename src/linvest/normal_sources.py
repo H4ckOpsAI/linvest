@@ -157,7 +157,9 @@ def _filesystem(
         yield from _filesystem(frames, aid, child, root, at)
 
 
-def records(snapshot: Snapshot, artifact: Document) -> Iterator[SourceRecord]:
+def records(
+    snapshot: Snapshot, artifact: Document, *, framed_names: bool = False
+) -> Iterator[SourceRecord]:
     aid = artifact["artifact_id"]
     data = snapshot.objects[snapshot.artifacts[aid].sha256]
     fmt = artifact["source_format"]
@@ -206,6 +208,10 @@ def records(snapshot: Snapshot, artifact: Document) -> Iterator[SourceRecord]:
             Extent(aid, frame.offset, len(frame.data)),
             frame.reason,
             _interval(frame),
+            metadata_offset=frame.offset - len(frame.name) - live.HEADER.size
+            if framed_names
+            else None,
+            name_bytes=len(frame.name) if framed_names else 0,
             source_type="unavailable"
             if not frame.data and frame.reason not in ("", "malformed_input")
             else "volatile",

@@ -1,6 +1,10 @@
 # Linvest project status
 
-**M01–M09 and M10-A, including M10-A-R1, are approved and merged on main at `61d4287`.** The approved baseline passed 703 cases on CPython 3.14.10 and the CPython 3.11.15 installed wheel, with zero skips. The maintainer authorized M10-B1 capacity engineering from that clean revision. Its implementation and qualification are recorded below for review. [M10-A contract and measurements](docs/M10A_Normalization_Foundation.md)
+**M01–M09, M10-A including R1, and M10-B1 are approved and merged on main at
+`b75093d`.** The approved baseline passed 723 cases on CPython 3.14.10 and
+the isolated CPython 3.11.15 installed wheel, with zero skips. The maintainer
+authorized M10-B2 from that revision. The current working tree contains the
+B2 implementation and qualification for review.
 
 ## Recovery baseline and completed milestones
 
@@ -28,8 +32,7 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M10-B1 normalization capacity | 10-A | Qualify maximum approved inventories and dense normalization under bounded work, preserving normalized 1.0. | Implemented, pending review |
-| 2 · M10-B2 host, process and namespace parsers | 10-B1 | Prototype bounded host and process identity coverage, measure row and reference demand, and exercise restricted views, source races and PID reuse. | Pending |
+| 2 · M10-B2 host, process and namespace parsers | 10-B1 | Typed volatile observations with exact lexical support, scoped identity components, preserved races and qualified mixed-inventory workloads. | Implemented, pending review |
 | 2 · M10-B3 socket and descriptor parsers | 10-B2 | Qualify socket record density, descriptor churn and changing namespaces using mixed maximum-inventory workloads. | Pending |
 | 2 · M10-C system and authentication parsers | 10-B3 | Expand account, privilege, persistence, SSH and log grammars. Qualify variants, malformed data and unresolved identities on named images for the Linux investigation engine gate. | Pending |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
@@ -511,11 +514,53 @@ short, account-shaped rows by work. Larger rows, noisy sources and concurrent
 loads still require measured qualification. Time checks remain cooperative.
 The benchmark covers the established ext4 host and recorded fixtures.
 
+## M10-B2 implementation and qualification
+
+On main at `b75093d`, B2 adds the installed normalized 1.1 schema and
+registry for live evidence. It interprets the installed host, worker,
+procfs view, process and namespace records. Before and after samples have
+separate source identities and intervals. Original verification, acquisition,
+and normalized 1.0 retain their existing ceilings and the explicit 1.0
+path regenerates the baseline bytes. The observed dense workload supports
+normalization-only limits of 98,304 nodes and 196,608 shared work units.
+
+The 1,188-frame maximum-byte fixture published 140 observations at 143,198
+work units. The dense 1,188-frame fixture included all 32 selected process
+records and published 345 observations with 1,814 fields and 3,350 references.
+It used 80,604 JSON nodes, 837,241 output bytes and 175,071 work units.
+Reduced-ceiling and recovery cases preserved the originals and prior products.
+The dense fixture completed in 5.368 s under isolated tracing. A concurrent
+traced attempt hit the cooperative deadline.
+
+Installed ordinary-user captures covered `linux-volatile` and
+`linux-system` on Kali Rolling 2026.4, using the established private ext4
+parent. Both interpreters produced identical 1.1 bytes per original under
+seccomp and Python audit-hook network and subprocess denial, and regenerated
+1.0 bytes identical to baseline `b75093d`. Original bytes and file metadata
+were preserved. The 8,451-byte historical synthetic golden and the independent
+B2 value and byte-span vectors passed.
+
+Final qualification passed **767 tests on CPython 3.14.10 source in
+209.13 s** and **767 on the isolated CPython 3.11.15 installed wheel in
+163.97 s**, with zero skips. Collection confirmed all 723 baseline test
+IDs and 44 additions. Ruff lint, format and security checks and strict
+mypy on 30 modules passed. Both normalized schemas passed Draft 2020-12
+schema checks. All eight frozen checksums and the independent canonical
+analysis comparison passed.
+
+Offline lock, locked sync in check mode and both installed dependency
+checks passed. The offline wheel build used pinned setuptools 80.9.0
+with no build isolation because the temporary cache was lost at reboot.
+Offline reinstall succeeded and all 39 packaged files matched source and
+installation. Wheel SHA-256
+`0b7b4c2f6434f98754ebddc564eefd354746bda7f04256f529eb7a4d8358b897`.
+
+[Field contract, selector coverage and qualification](docs/M10B2_Host_Process_Namespace_Parsers.md)
+
 ## Next actionable task
 
-Maintainer review of M10-B1. With separate authorization, start M10-B2 with
-host scalars and process/namespace identity samples. Use the maximum
-combined inventory as the mixed-workload gate and target up to 108
-additional account-shaped rows for the first capacity prototype. Measure
-the actual grammar projection and re-evaluate the envelope before expanding
-socket, descriptor or authentication workloads.
+Maintainer review of M10-B2. With separate authorization, begin M10-B3 with
+bounded socket table and descriptor interpretations over the installed
+formats. Measure mixed workloads using B2's dense and maximum-byte
+fixtures. Preserve per-source intervals, namespace context and coverage for
+M11 relationship evaluation.

@@ -837,6 +837,7 @@ def transaction(
         profiles.resolve(profile.identifier, profile.version) is profile,
         "unsupported.profile",
     )
+    limits = limits.for_original()
     entered_ns = time.monotonic_ns()
     budget = Budget(limits)
     require(HEX.fullmatch(stage) is not None, "path.syntax")

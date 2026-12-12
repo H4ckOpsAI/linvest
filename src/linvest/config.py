@@ -60,13 +60,16 @@ def load_config(
     path: str | None,
     output: str | None,
     limits: Mapping[str, str],
+    defaults: Limits = DEFAULT_LIMITS,
 ) -> Config:
     env_limits = {}
     for name in LIMIT_NAMES:
         key = "LINVEST_LIMIT_" + name.upper()
         if key in environ:
             env_limits[name] = environ[key]
-    config = _layer(Config(), _text_layer(environ.get("LINVEST_OUTPUT"), env_limits))
+    config = _layer(
+        Config(limits=defaults), _text_layer(environ.get("LINVEST_OUTPUT"), env_limits)
+    )
     if path is not None:
         data = read_selected(path, _CONFIG_LIMITS)
         doc = decode(data, Budget(_CONFIG_LIMITS))

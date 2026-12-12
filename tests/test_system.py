@@ -997,7 +997,7 @@ def test_system_work_budget_and_explicit_recovery(
             return nodes
 
         with opened(workspace) as case:
-            output = normalize.normalize(case, pub.bundle_id)
+            output = normalize.normalize(case, pub.bundle_id, version="1.0")
             product = workspace / "analyses" / output.analysis_id / "normalized.json"
             wire = product.read_bytes()
             body = json.loads(wire)["payload"]
@@ -1007,7 +1007,7 @@ def test_system_work_budget_and_explicit_recovery(
                 patch.setattr(normalize, "Budget", lambda _: budget)
                 patch.setattr(normalize, "check_canonical_values", frame)
                 with pytest.raises(Rejected, match="limit.work"):
-                    normalize.normalize(case, pub.bundle_id, limits)
+                    normalize.normalize(case, pub.bundle_id, limits, version="1.0")
         (nodes,) = counts
         assert 0 < budget.remaining < nodes
         assert list(product.parent.parent.iterdir()) == [product.parent]
@@ -1017,6 +1017,31 @@ def test_system_work_budget_and_explicit_recovery(
             == verification.snapshot.manifest_bytes
         )
         print("maximum combined normalization", len(wire), nodes)
+        from test_normal_linux import measure_b2, report_capacity
+
+        with opened(workspace) as case:
+            b2, metrics = measure_b2(
+                case, pub, monkeypatch, label="maximum-byte-frames"
+            )
+        _, expanded = report_capacity(
+            workspace, b2, metrics | {"original_bytes": pub.logical_bytes}
+        )
+        assert len(expanded["sources"]) == 1188
+        from collections import Counter
+
+        assert Counter(r["kind"] for r in expanded["observations"]) == {
+            "host.architecture": 1,
+            "worker.pid": 1,
+            "worker.euid": 1,
+            "process.enumeration": 4,
+            "process.stat": 64,
+            "process.executable_link": 64,
+            "namespace.link": 5,
+        }
+        assert (
+            admitted(workspace, pub).snapshot.objects == verification.snapshot.objects
+        )
+
     print(scenario, pub.coordinator_work_units, pub.objects, pub.logical_bytes)
 
 
