@@ -19,11 +19,13 @@ from .contract import (
     validate_schema,
 )
 from .normal_contract import (
+    B2Failures,
     ParserContract,
     ParserFieldLimit,
     SourceView,
     checked_fields,
     coverage,
+    interpretation_status,
     observation_id,
     parser_descriptors,
     selected_parser,
@@ -74,23 +76,14 @@ def _callback_failure(error: Rejected | MemoryError) -> str:
     return "parser_failed"
 
 
-def _outcome(successes: int, issues: set[str], restricted: bool) -> str:
-    if successes:
-        return "partial" if issues or restricted else "parsed"
-    if issues.intersection(("parser_failed", "parser_contract")):
-        return "failed"
-    if "record_byte_limit" in issues:
-        return "limit"
-    if issues.intersection(("incomplete_line", "incomplete_record")):
-        return "partial"
-    return "malformed"
-
-
 class _Dataset:
-    def __init__(self, snapshot: Snapshot, budget: Budget) -> None:
+    def __init__(
+        self, snapshot: Snapshot, budget: Budget, failures: B2Failures | None = None
+    ) -> None:
         self.snapshot = snapshot
         self.budget = budget
         self.size = 0
+        self.failures = failures if failures is not None else {}
         self.sources: list[Document] = []
         self.observations: list[Document] = []
         self.diagnostics: list[Document] = []
@@ -236,7 +229,12 @@ class _Dataset:
             if code:
                 issues.add(code)
                 self._diagnostic(index, span, start, stop, code)
-        return _outcome(successes, issues, bool(record.reason))
+                if code in ("parser_failed", "parser_contract"):
+                    # Keep runtime outcomes separate from the candidate document.
+                    self.failures[
+                        index, Extent(span.artifact_id, start, stop - start)
+                    ] = code
+        return interpretation_status(successes, issues, bool(record.reason))
 
     def parse(self, record: SourceRecord, parser: Parser, index: int) -> str:
         span = record.payload
@@ -318,7 +316,9 @@ class _Dataset:
         prefix_only = record.open_size is not None and (
             record.file_offset != 0 or span.length < record.open_size
         )
-        return _outcome(successes, issues, bool(record.reason) or prefix_only)
+        return interpretation_status(
+            successes, issues, bool(record.reason) or prefix_only
+        )
 
     def consume(self, record: SourceRecord, descriptor: Parser | None) -> None:
         self.budget.refs(1)  # The source carries its own transport extent.
@@ -386,12 +386,13 @@ def _payload(
     manifest: Document | None = None,
     sources: tuple[SourceView, ...] | None = None,
     version: str = "1.0",
+    failures: B2Failures | None = None,
 ) -> Document:
     if manifest is None:
         manifest = decode(snapshot.manifest_bytes, budget.phase())
     if sources is None:
         sources = _sources(snapshot, manifest, budget.phase(), version)
-    engine = _Dataset(snapshot, budget.phase())
+    engine = _Dataset(snapshot, budget.phase(), failures)
     for record, descriptor in sources:
         engine.consume(record, descriptor)
     artifacts = sorted(manifest["artifacts"], key=lambda a: a["artifact_id"])
@@ -443,7 +444,8 @@ def normalize(
         budget = input_budget
     manifest = decode(snapshot.manifest_bytes, budget.phase())
     sources = _sources(snapshot, manifest, budget.phase(), version)
-    payload = _payload(snapshot, budget, deepcopy(manifest), sources, version)
+    failures: B2Failures = {}
+    payload = _payload(snapshot, budget, deepcopy(manifest), sources, version, failures)
     document = {"payload": payload, "payload_sha256": "0" * 64}
     nodes = check_canonical_values(document, budget.phase())
     wire, digest = _wire(payload, budget)
@@ -456,7 +458,9 @@ def normalize(
         document, "normalized-1.1" if version == "1.1" else "normalized", validation
     )
     parsers = B2_PARSERS if version == "1.1" else PARSERS
-    validate_payload(payload, snapshot, manifest, parsers, sources, validation)
+    validate_payload(
+        payload, snapshot, manifest, parsers, sources, validation, failures
+    )
     result = Replay(
         "normalized-" + storage.token(),
         snapshot.manifest_sha256,

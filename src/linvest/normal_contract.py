@@ -1,7 +1,7 @@
 """Semantic checks for the installed normalized producer."""
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict
 from hashlib import sha256
 
@@ -20,6 +20,7 @@ from .normal_sources import Extent, SourceRecord
 from .reader import Snapshot
 
 SourceView = tuple[SourceRecord, Parser | None]
+B2Failures = dict[tuple[int, Extent], str]
 
 
 class ParserContract(ValueError):
@@ -133,48 +134,6 @@ def _check_b2_field(field: Field, expected: object, string_chars: int) -> None:
         raise ParserFieldLimit
 
 
-def _b2_fields(
-    record: SourceRecord,
-    parser: Parser,
-    line: Extent,
-    snapshot: Snapshot,
-    budget: Budget,
-) -> Parsed:
-    # Select the oracle from the trusted installed policy. Independently
-    # rederive the fields and exact lexical boundaries from immutable bytes.
-    oracle = b2_parser(parser, record)
-    span = record.payload
-    data = snapshot.objects[snapshot.artifacts[span.artifact_id].sha256]
-    budget.tick(1 + line.length // 256)
-    start, stop = line.offset, line.offset + line.length
-    end = span.offset + span.length
-    if oracle.lines:
-        boundary = (
-            (start == span.offset or data[start - 1] == 10)
-            and stop < end
-            and data[stop] == 10
-            and data.find(b"\n", start, stop) == -1
-        )
-    else:
-        boundary = any(
-            at == start and until == stop and not issue
-            for at, until, issue in b2_records(
-                data, span.offset, end, oracle, record.reason
-            )
-        )
-    if not boundary:
-        raise Rejected("normalization.record")
-    try:
-        parsed = oracle.parse(
-            data[line.offset : line.offset + line.length], record.name
-        )
-    except Malformed:
-        raise Rejected("normalization.field") from None
-    if not isinstance(parsed, Parsed) or not parsed.fields:
-        raise Rejected("normalization.field")
-    return parsed
-
-
 def _b2_matches(field: Field, row: Document, line: Extent) -> bool:
     reference = (
         Extent(line.artifact_id, line.offset + field.offset, field.length).document()
@@ -187,6 +146,120 @@ def _b2_matches(field: Field, row: Document, line: Extent) -> bool:
         and row["raw_ref"] == reference
         and row.get("encoding") == field.encoding
     )
+
+
+def interpretation_status(successes: int, issues: set[str], restricted: bool) -> str:
+    if successes:
+        return "partial" if issues or restricted else "parsed"
+    if issues.intersection(("parser_failed", "parser_contract")):
+        return "failed"
+    if "record_byte_limit" in issues:
+        return "limit"
+    if issues.intersection(("incomplete_line", "incomplete_record")):
+        return "partial"
+    return "malformed"
+
+
+def _b2_projection(
+    index: int,
+    record: SourceRecord,
+    parser: Parser,
+    status: str,
+    observations: Iterator[Document],
+    diagnostics: Iterator[Document],
+    failures: Mapping[tuple[int, Extent], str],
+    snapshot: Snapshot,
+    budget: Budget,
+) -> int:
+    """Replay one source's projection independently of the candidate rows."""
+    span = record.payload
+    issues: set[str] = set()
+    successes = recovered = 0
+
+    def diagnose(line: Extent | None, code: str) -> None:
+        row = next(diagnostics, None)
+        require(
+            row is not None
+            and row["reason"] == code
+            and row["raw_ref"] == (line.document() if line is not None else None),
+            "normalization.projection",
+        )
+        issues.add(code)
+
+    if not span.length:
+        if record.reason and record.reason != "malformed_input":
+            expected_status = "unavailable"
+        elif not record.reason and (
+            parser.lines or parser.kind == "process.enumeration"
+        ):
+            expected_status = "empty"
+        else:
+            diagnose(None, "empty_record")
+            expected_status = "malformed"
+    else:
+        oracle = b2_parser(parser, record)
+        data = snapshot.objects[snapshot.artifacts[span.artifact_id].sha256]
+        for start, stop, code in b2_records(
+            data, span.offset, span.offset + span.length, oracle, record.reason
+        ):
+            length = stop - start
+            budget.tick(1 + length // 256)
+            line = Extent(span.artifact_id, start, length)
+            if code:
+                diagnose(line, code)
+                continue
+            if length > oracle.record_bytes:
+                diagnose(line, "record_byte_limit")
+                continue
+            failure = failures.get((index, line))
+            if failure is not None:
+                diagnose(line, failure)
+                recovered += 1
+                continue
+            raw = data[start:stop]
+            try:
+                parsed = oracle.parse(raw, record.name)
+                if type(parsed) is not Parsed:
+                    raise Rejected("normalization.projection")
+                if not parsed.fields:
+                    raise Malformed
+                checked_fields(
+                    oracle.kind, parsed.fields, raw, budget.limits.string_chars
+                )
+            except Malformed:
+                diagnose(line, "malformed_input")
+                continue
+            except ParserFieldLimit:
+                diagnose(line, "record_byte_limit")
+                continue
+            except ParserContract:
+                raise Rejected("normalization.projection") from None
+            row = next(observations, None)
+            if row is None or row["raw_ref"] != line.document():
+                raise Rejected("normalization.projection")
+            require(
+                set(row["fields"]) == {f.name for f in parsed.fields}
+                and all(
+                    _b2_matches(f, row["fields"][f.name], line) for f in parsed.fields
+                ),
+                "normalization.field",
+            )
+            budget.refs(sum(f.length > 0 for f in parsed.fields))
+            successes += 1
+            if parsed.problem is not None:
+                offset, size = parsed.problem
+                problem = Extent(span.artifact_id, start + offset, size)
+                problem.check(line)
+                diagnose(problem, "malformed_input")
+            if any(f.issue is not None for f in parsed.fields):
+                diagnose(line, "invalid_field")
+        expected_status = interpretation_status(successes, issues, bool(record.reason))
+    require(
+        next(observations, None) is None and next(diagnostics, None) is None,
+        "normalization.projection",
+    )
+    require(status == expected_status, "normalization.source_status")
+    return recovered
 
 
 def selected_parser(
@@ -242,6 +315,7 @@ def validate_payload(
     parsers: Mapping[tuple[str, str, str], Parser],
     verified_sources: tuple[SourceView, ...],
     budget: Budget,
+    failures: Mapping[tuple[int, Extent], str],
 ) -> None:
     """Check relationships that the local normalized schema cannot express."""
     artifacts = sorted(manifest["artifacts"], key=lambda a: a["artifact_id"])
@@ -313,6 +387,8 @@ def validate_payload(
 
     identities: set[str] = set()
     observed: set[int] = set()
+    b2_observations: dict[int, list[Document]] = {}
+    b2_diagnostics: dict[int, list[Document]] = {}
     for row in payload["observations"]:
         span, parser, status = source(row)
         if (
@@ -340,22 +416,7 @@ def validate_payload(
         identities.add(identity)
         observed.add(row["source_index"])
         if parser.kind in B2_FIELDS:
-            record = verified_sources[row["source_index"]][0]
-            parsed = _b2_fields(record, parser, line, snapshot, budget)
-            require(
-                set(row["fields"]) == {f.name for f in parsed.fields}
-                and all(
-                    _b2_matches(f, row["fields"][f.name], line) for f in parsed.fields
-                ),
-                "normalization.field",
-            )
-            require(
-                status == "partial"
-                or parsed.problem is None
-                and all(f.issue is None for f in parsed.fields),
-                "normalization.source_status",
-            )
-            budget.refs(sum(f.length > 0 for f in parsed.fields))
+            b2_observations.setdefault(row["source_index"], []).append(row)
             continue
         for name, field in row["fields"].items():
             raw_ref = field["raw_ref"]
@@ -371,36 +432,38 @@ def validate_payload(
                 "normalization.field",
             )
 
-    diagnosed: dict[int, set[str]] = {}
     for row in payload["diagnostics"]:
         span, parser, status = source(row)
         require(
             parser is not None and status not in ("parsed", "empty", "unavailable"),
             "normalization.diagnostic",
         )
-        diagnosed.setdefault(row["source_index"], set()).add(row["reason"])
         if row["raw_ref"] is None:
             require(span.length == 0, "normalization.diagnostic")
         else:
             reference(Extent(**row["raw_ref"]), span)
+        if parser is not None and parser.kind in B2_FIELDS:
+            b2_diagnostics.setdefault(row["source_index"], []).append(row)
+
+    recovered = 0
     for index, (row, (record, parser)) in enumerate(
         zip(rows, verified_sources, strict=True)
     ):
         status = row["status"]
-        require(status != "parsed" or index in observed, "normalization.source_status")
         if parser is not None and parser.kind in B2_FIELDS:
-            codes = diagnosed.get(index, set())
-            require(
-                (status in ("parsed", "empty") and not codes)
-                or (status == "partial" and bool(record.reason or codes))
-                or (
-                    status == "failed"
-                    and bool(codes & {"parser_contract", "parser_failed"})
-                )
-                or (status == "limit" and "record_byte_limit" in codes)
-                or (
-                    status == "malformed"
-                    and bool(codes & {"malformed_input", "empty_record"})
-                ),
-                "normalization.source_status",
+            recovered += _b2_projection(
+                index,
+                record,
+                parser,
+                status,
+                iter(b2_observations.get(index, ())),
+                iter(b2_diagnostics.get(index, ())),
+                failures,
+                snapshot,
+                budget,
             )
+        else:
+            require(
+                status != "parsed" or index in observed, "normalization.source_status"
+            )
+    require(recovered == len(failures), "normalization.projection")

@@ -741,3 +741,207 @@ def test_empty_task_names_are_observed():
         field = next(field for field in parsed.fields if field.name == name)
         assert field.value == "" and field.issue is None
         assert raw[field.offset : field.offset + field.length] == source_ref
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "parsed_observation",
+        "partial_observation",
+        "malformed_diagnostic",
+        "incomplete_diagnostic",
+        "field_diagnostic",
+        "diagnostic_reason",
+        "diagnostic_extent",
+        "duplicate_diagnostic",
+        "invented_callback_failure",
+    ],
+)
+def test_b2_projection_rejects_mutated_candidate(workspace, monkeypatch, damage):
+    host = host_samples()
+    if damage != "parsed_observation":
+        host["proc.mountinfo"] = (
+            host["proc.mountinfo"] + b"38 36 0:8 / /proc rw nope proc proc rw\n",
+            "read_error",
+        )
+        host["worker.status"] += b"Threads:\t3\nUnstructured\nSeccomp:\t0"
+    monkeypatch.setattr(supervision, "supervise_stream", dispatcher([], host, {}))
+    build = normalize._payload
+
+    def broken(*args):
+        body = build(*args)
+        mounts = lookup(body)["proc.mountinfo"]
+        assert len(mounts) == 2
+        (mount, other) = mounts
+        source = body["sources"][mount["source_index"]]
+        if damage in (
+            "parsed_observation",
+            "partial_observation",
+            "invented_callback_failure",
+        ):
+            assert source["status"] == (
+                "parsed" if damage == "parsed_observation" else "partial"
+            )
+            body["observations"].remove(mount)
+            if damage == "invented_callback_failure":
+                body["diagnostics"].append(
+                    {
+                        "source_index": mount["source_index"],
+                        "reason": "parser_failed",
+                        "raw_ref": mount["raw_ref"],
+                    }
+                )
+            return body
+        status_index = next(
+            i for i, s in enumerate(body["sources"]) if s["name"] == "worker.status"
+        )
+        index = (
+            mount["source_index"]
+            if damage
+            in (
+                "malformed_diagnostic",
+                "diagnostic_reason",
+                "diagnostic_extent",
+                "duplicate_diagnostic",
+            )
+            else status_index
+        )
+        reason = {
+            "incomplete_diagnostic": "incomplete_line",
+            "field_diagnostic": "invalid_field",
+        }.get(damage, "malformed_input")
+        (diagnostic,) = [
+            d
+            for d in body["diagnostics"]
+            if d["source_index"] == index and d["reason"] == reason
+        ]
+        if damage == "diagnostic_reason":
+            diagnostic["reason"] = "invalid_field"
+        elif damage == "diagnostic_extent":
+            diagnostic["raw_ref"] = other["raw_ref"]
+        elif damage == "duplicate_diagnostic":
+            body["diagnostics"].append(diagnostic.copy())
+        else:
+            body["diagnostics"].remove(diagnostic)
+        return body
+
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=LIVE)
+        prior = normalize.normalize(case, pub.bundle_id)
+        wire, _ = read_dataset(workspace, prior)
+        original = original_bytes(workspace, pub)
+        monkeypatch.setattr(normalize, "_payload", broken)
+        with pytest.raises(Rejected, match="normalization.projection"):
+            normalize.normalize(case, pub.bundle_id)
+    assert [path.name for path in (workspace / "analyses").iterdir()] == [
+        prior.analysis_id
+    ]
+    assert read_dataset(workspace, prior)[0] == wire
+    assert original_bytes(workspace, pub) == original
+
+
+@pytest.mark.parametrize("damage", ["none", "drop_failure", "substitute_failure"])
+def test_b2_mixed_recoverable_mount_records(workspace, monkeypatch, damage):
+    host = host_samples()
+    host["proc.mountinfo"] += (
+        b"38 36 0:8 / /proc ro - proc proc rw\n39 36 0:8 / /proc ro - proc proc rw\n"
+    )
+    monkeypatch.setattr(supervision, "supervise_stream", dispatcher([], host, {}))
+    parser = B2_PARSERS[VOLATILE, "1", "proc.mountinfo"]
+    calls = []
+
+    def parse(raw, name):
+        calls.append(raw[:2])
+        if raw.startswith(b"37 "):
+            raise RuntimeError("private fixture exception")
+        if raw.startswith(b"38 "):
+            return ()
+        return parser.parse(raw, name)
+
+    monkeypatch.setattr(
+        normalize,
+        "B2_PARSERS",
+        registry(
+            (set(B2_PARSERS.values()) - {parser}) | {replace(parser, parse=parse)}
+        ),
+    )
+    build = normalize._payload
+
+    def broken(*args):
+        body = build(*args)
+        row = next(r for r in body["diagnostics"] if r["reason"] == "parser_failed")
+        if damage == "drop_failure":
+            body["diagnostics"].remove(row)
+        else:
+            row["reason"] = "parser_contract"
+        return body
+
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=LIVE)
+        if damage != "none":
+            monkeypatch.setattr(normalize, "_payload", broken)
+            with pytest.raises(Rejected, match="normalization.projection"):
+                normalize.normalize(case, pub.bundle_id)
+            assert not (workspace / "analyses").exists()
+        else:
+            out = normalize.normalize(case, pub.bundle_id)
+    assert calls == [b"36", b"37", b"38", b"39"]
+    if damage == "none":
+        wire, body = read_dataset(workspace, out)
+        snapshot = admitted(workspace, pub).snapshot
+        mounts = lookup(body)["proc.mountinfo"]
+        assert [r["fields"]["mount_id"]["value"] for r in mounts] == [36, 39]
+        index = mounts[0]["source_index"]
+        assert body["sources"][index]["status"] == "partial"
+        assert b"private fixture exception" not in wire
+        assert [
+            (d["reason"], bytes(snapshot.resolve(**d["raw_ref"]))[:2])
+            for d in body["diagnostics"]
+            if d["source_index"] == index
+        ] == [("parser_failed", b"37"), ("parser_contract", b"38")]
+
+
+@pytest.mark.parametrize("stage", ["callback", "projection"])
+def test_b2_shared_exhaustion_preserves_prior_product(workspace, monkeypatch, stage):
+    from linvest import normal_contract
+
+    monkeypatch.setattr(
+        supervision, "supervise_stream", dispatcher([], host_samples(), {})
+    )
+    with opened(workspace) as case:
+        pub = persistence.capture_stream(case, STAGE, profile=LIVE)
+        before = original_bytes(workspace, pub)
+        prior = normalize.normalize(case, pub.bundle_id)
+        wire, _ = read_dataset(workspace, prior)
+        with monkeypatch.context() as patch:
+            if stage == "callback":
+                parser = B2_PARSERS[VOLATILE, "1", "proc.mountinfo"]
+
+                def exhaust(*args):
+                    raise Rejected("limit.work", "private location")
+
+                patch.setattr(
+                    normalize,
+                    "B2_PARSERS",
+                    registry(
+                        (set(B2_PARSERS.values()) - {parser})
+                        | {replace(parser, parse=exhaust)}
+                    ),
+                )
+            else:
+                replay = normal_contract._b2_projection
+
+                def exhaust(*args):
+                    args[-1].remaining = 0
+                    return replay(*args)
+
+                patch.setattr(normal_contract, "_b2_projection", exhaust)
+            with pytest.raises(Rejected, match="limit.work"):
+                normalize.normalize(case, pub.bundle_id)
+        assert [path.name for path in (workspace / "analyses").iterdir()] == [
+            prior.analysis_id
+        ]
+        assert read_dataset(workspace, prior)[0] == wire
+        retry = normalize.normalize(case, pub.bundle_id)
+    assert original_bytes(workspace, pub) == before
+    assert read_dataset(workspace, retry)[0] == wire

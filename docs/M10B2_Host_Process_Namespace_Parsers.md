@@ -311,6 +311,97 @@ node and work ceilings can still bind on different mixtures of valid data.
 
 Wheel SHA-256 `0b7b4c2f6434f98754ebddc564eefd354746bda7f04256f529eb7a4d8358b897`.
 
+## M10-B2-R1 projection completeness
+
+Review baseline `b73c35f` accepted a candidate that removed one valid
+`proc.mountinfo` row while keeping the source `parsed`. It also accepted
+omitted, substituted and duplicated diagnostics, and a candidate that
+replaced a valid row with an invented parser failure. The reproductions
+mutated the generated candidate before the normal production validation
+and publication gates.
+
+The semantic pass now walks every B2 source's record boundaries from the
+verified immutable bytes. Each successful record must match one
+observation with the same extent and complete field projection. Each
+malformed, incomplete, limited or partially interpreted record must match
+its expected diagnostic codes and exact extents. The pass consumes each
+source's observations and diagnostics in record order, rejects any
+unmatched row and recomputes the interpretation status. An empty
+observation set remains valid for empty, unavailable or wholly failed
+sources when supported by the source and its outcomes.
+
+The producer records actual recoverable callback and parser-contract
+failures separately from the wire candidate. Entries identify the verified
+source index, exact record extent and stable failure code. Each entry is
+bounded by an emitted diagnostic subject to the existing admission budget.
+Validation consumes these entries without re-invoking the failed callback.
+Another valid record in the same source remains publishable with
+`partial` status. Shared work or time exhaustion still aborts the
+invocation. The regression suite exercises pre-publication exhaustion in
+both the callback and projection pass, prior product preservation and
+byte-identical retry.
+
+Candidate indexes hold references to the rows admitted by the existing
+row and reference budgets. On replay, each B2 source is segmented once
+and each eligible segment is interpreted at most once by the installed
+grammar. Replay charges shared work for every segment, including skipped
+and malformed ones. The validator checks consistency between the
+producer's output, its recorded runtime outcomes and its verified
+snapshot. Acquisition completeness, evidence authenticity and the
+correctness of the installed grammar require separate evidence.
+Normalized versions, grammars, historical 1.0 behavior, fixtures and
+resource ceilings retain their existing definitions.
+
+### Matched capacity measurements
+
+Each pair normalized the same generated original from the review baseline
+and R1 in separate CPython 3.14.10 processes on private ext4. The products
+matched byte-for-byte in all three pairs. Observation, field, reference,
+row and node counts also matched. Traced elapsed time covers verification
+through publication. RSS is the interpreter's peak resident memory. These
+are single-run comparisons under tracing.
+
+| Fixture | Frames | Observations / fields / refs | Output bytes | Semantic work before → after | Total work before → after |
+|---|---:|---:|---:|---:|---:|
+| Dense volatile, 32 valid PIDs | 893 | 345 / 1,814 / 3,052 | 693,520 | 1,615 → 1,615 | 145,412 → 145,412 |
+| Dense combined, 32 valid PIDs | 1,188 | 345 / 1,814 / 3,350 | 837,839 | 1,913 → 1,913 | 175,071 → 175,071 |
+| Maximum-byte combined | 1,188 | 140 / 529 / 2,052 | 952,913 | 4,675 → 5,923 | 143,198 → 144,446 |
+
+| Fixture | Elapsed (s) | Schema (s) | Semantics (s) | Traced peak (bytes) | Peak RSS (KiB) |
+|---|---:|---:|---:|---:|---:|
+| Dense volatile | 4.909 → 4.884 | 4.064 → 4.097 | 0.139 → 0.129 | 4,600,383 → 4,612,796 | 40,824 → 40,480 |
+| Dense combined | 5.997 → 5.880 | 4.922 → 4.824 | 0.154 → 0.141 | 7,098,505 → 7,099,443 | 43,004 → 43,180 |
+| Maximum-byte combined | 4.188 → 4.292 | 3.301 → 3.391 | 0.096 → 0.091 | 8,850,196 → 8,847,828 | 45,512 → 45,692 |
+
+The maximum-byte case charged an additional 1,248 units for skipped
+or malformed B2 extents previously outside semantic replay. Dense
+combined remained the largest work consumer and left 21,537 units
+under the existing ceiling. The benchmarks cover the qualified fixtures
+and one host with a cooperative deadline.
+
+### R1 regression and packaging
+
+The private ext4 qualification ran 781 cases on CPython 3.14.10 source
+(`pytest -q -ra`, 199.44 s) and 781 on the CPython 3.11.15
+installed wheel (isolated mode from `/tmp`, source `pythonpath` disabled,
+190.25 s), with zero skips. Collection preserved all 767 baseline cases
+and added 14. The new cases reject candidate mutations before publication,
+exercise recoverable failures within one multi-record source and verify
+exhaustion, prior output preservation and successful retry.
+
+Ruff lint, formatting and security rules, strict mypy on 30 modules and
+both normalized schema checks passed. All eight historical checksums,
+the independent canonical analysis comparison and B2 byte-span vectors
+passed. Both interpreters produced the historical 8,451-byte normalized
+1.0 golden under kernel and Python network and process-execution denials.
+Installed synthetic collect, verify, replay and analyze each returned 0.
+
+Offline lock, locked sync in check mode and both dependency checks passed.
+The offline build used pinned setuptools 80.9.0 with `--no-build-isolation`.
+Offline reinstall and 39 wheel/source/installation member comparisons
+passed. Wheel SHA-256
+`80ce4b30da277ff3b57407edaf26706a7309d1f28408c4753475eecc5fb6d146`.
+
 ## Recommended M10-B3 scope
 
 Parse the installed TCP, UDP and Unix table rows, descriptor selections and

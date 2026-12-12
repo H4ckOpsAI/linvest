@@ -557,10 +557,36 @@ installation. Wheel SHA-256
 
 [Field contract, selector coverage and qualification](docs/M10B2_Host_Process_Namespace_Parsers.md)
 
+## M10-B2-R1 projection completeness
+
+Review on `review/m10b2-host-process-namespace` at `b73c35f` reproduced
+11 production-path candidate mutations that reached publication. These
+included omission of a valid mount row with a `parsed` source, missing or
+altered diagnostics, and an invented callback failure. The R1 semantic
+pass replays every B2 record from its verified source and checks the exact
+observations, diagnostics and source status. Only independently recorded
+recoverable failures can account for a skipped eligible record. Sibling
+observations remain publishable and shared exhaustion remains fatal.
+
+The three matched capacity pairs produced byte-identical products. Dense
+volatile and dense combined remained at 145,412 and 175,071 work units.
+Maximum-byte combined moved from 143,198 to 144,446 units. Replay covers
+malformed and skipped spans under the existing ceiling. The correction
+retains the approved acquisition and normalized contracts and historical
+fixtures. [R1 contract and measurements](docs/M10B2_Host_Process_Namespace_Parsers.md#m10-b2-r1-projection-completeness)
+
+Final R1 qualification passed **781 tests** on CPython 3.14.10 source
+in 199.44 s and **781** on the isolated CPython 3.11.15 installed
+wheel in 190.25 s, with zero skips. All 767 baseline cases ran with
+14 additions. Ruff lint, formatting and security rules, strict mypy,
+both normalized schema checks, all eight historical checksums and
+independent canonical analysis and normalization checks passed. Offline
+lock, environment checks, pinned setuptools 80.9.0 wheel build and
+reinstall passed. The 39 package members matched source and installation.
+Wheel SHA-256 `80ce4b30da277ff3b57407edaf26706a7309d1f28408c4753475eecc5fb6d146`.
+
 ## Next actionable task
 
-Maintainer review of M10-B2. With separate authorization, begin M10-B3 with
-bounded socket table and descriptor interpretations over the installed
-formats. Measure mixed workloads using B2's dense and maximum-byte
-fixtures. Preserve per-source intervals, namespace context and coverage for
-M11 relationship evaluation.
+Maintainer review of M10-B2-R1. With separate authorization, M10-B3 can
+add bounded socket table and descriptor interpretations over the
+installed formats using the established B2 qualification workloads.
