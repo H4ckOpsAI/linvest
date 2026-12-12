@@ -1,0 +1,806 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:linvest:normalized:1.3",
+  "type": "object",
+  "properties": {
+    "payload": {
+      "$ref": "#/$defs/payload"
+    },
+    "payload_sha256": {
+      "$ref": "urn:linvest:v1:common#/$defs/digest"
+    }
+  },
+  "required": [
+    "payload",
+    "payload_sha256"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "observation": {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "account.declaration",
+              "authentication.file",
+              "cron.declaration",
+              "cron.periodic_member",
+              "group.declaration",
+              "identity.nss",
+              "journal.entry",
+              "journal.result",
+              "ssh.authorized_keys_stat",
+              "ssh.declaration",
+              "sudo.declaration",
+              "systemd.declaration",
+              "systemd.link"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/system_observation"
+      },
+      "else": {
+        "$ref": "urn:linvest:normalized:1.2#/$defs/observation"
+      }
+    },
+    "system_observation": {
+      "type": "object",
+      "properties": {
+        "observation_id": {
+          "$ref": "urn:linvest:v1:common#/$defs/digest"
+        },
+        "source_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "enum": [
+            "account.declaration",
+            "authentication.file",
+            "cron.declaration",
+            "cron.periodic_member",
+            "group.declaration",
+            "identity.nss",
+            "journal.entry",
+            "journal.result",
+            "ssh.authorized_keys_stat",
+            "ssh.declaration",
+            "sudo.declaration",
+            "systemd.declaration",
+            "systemd.link"
+          ]
+        },
+        "raw_ref": {
+          "$ref": "urn:linvest:normalized:1.0#/$defs/positive_ref"
+        },
+        "context_ref": {
+          "$ref": "urn:linvest:normalized:1.0#/$defs/positive_ref"
+        },
+        "fields": {
+          "type": "object",
+          "properties": {
+            "address": {
+              "$ref": "#/$defs/field"
+            },
+            "alias": {
+              "$ref": "#/$defs/field"
+            },
+            "alias_type": {
+              "$ref": "#/$defs/field"
+            },
+            "body": {
+              "$ref": "#/$defs/field"
+            },
+            "boot_id": {
+              "$ref": "#/$defs/field"
+            },
+            "command": {
+              "$ref": "#/$defs/field"
+            },
+            "command_token": {
+              "$ref": "#/$defs/field"
+            },
+            "cursor": {
+              "$ref": "#/$defs/field"
+            },
+            "database": {
+              "$ref": "#/$defs/field"
+            },
+            "declaration": {
+              "$ref": "#/$defs/field"
+            },
+            "delay": {
+              "$ref": "#/$defs/field"
+            },
+            "directive": {
+              "$ref": "#/$defs/field"
+            },
+            "disposition": {
+              "$ref": "#/$defs/field"
+            },
+            "environment_name": {
+              "$ref": "#/$defs/field"
+            },
+            "environment_value": {
+              "$ref": "#/$defs/field"
+            },
+            "event": {
+              "$ref": "#/$defs/field"
+            },
+            "exit_code": {
+              "$ref": "#/$defs/field"
+            },
+            "flags": {
+              "$ref": "#/$defs/field"
+            },
+            "gecos": {
+              "$ref": "#/$defs/field"
+            },
+            "gid": {
+              "$ref": "#/$defs/field"
+            },
+            "home": {
+              "$ref": "#/$defs/field"
+            },
+            "host": {
+              "$ref": "#/$defs/field"
+            },
+            "hosts": {
+              "$ref": "#/$defs/field"
+            },
+            "identifier": {
+              "$ref": "#/$defs/field"
+            },
+            "job": {
+              "$ref": "#/$defs/field"
+            },
+            "local_timestamp": {
+              "$ref": "#/$defs/field"
+            },
+            "members": {
+              "$ref": "#/$defs/field"
+            },
+            "message": {
+              "$ref": "#/$defs/field"
+            },
+            "method": {
+              "$ref": "#/$defs/field"
+            },
+            "modifiers": {
+              "$ref": "#/$defs/field"
+            },
+            "monotonic_usec": {
+              "$ref": "#/$defs/field"
+            },
+            "name": {
+              "$ref": "#/$defs/field"
+            },
+            "observed_uid": {
+              "$ref": "#/$defs/field"
+            },
+            "offset_timestamp": {
+              "$ref": "#/$defs/field"
+            },
+            "pam_module": {
+              "$ref": "#/$defs/field"
+            },
+            "pam_service": {
+              "$ref": "#/$defs/field"
+            },
+            "period": {
+              "$ref": "#/$defs/field"
+            },
+            "pid_token": {
+              "$ref": "#/$defs/field"
+            },
+            "port": {
+              "$ref": "#/$defs/field"
+            },
+            "program": {
+              "$ref": "#/$defs/field"
+            },
+            "realtime_usec": {
+              "$ref": "#/$defs/field"
+            },
+            "remote_host": {
+              "$ref": "#/$defs/field"
+            },
+            "run_as": {
+              "$ref": "#/$defs/field"
+            },
+            "sampled_mode": {
+              "$ref": "#/$defs/field"
+            },
+            "schedule": {
+              "$ref": "#/$defs/field"
+            },
+            "section": {
+              "$ref": "#/$defs/field"
+            },
+            "services": {
+              "$ref": "#/$defs/field"
+            },
+            "session_uid": {
+              "$ref": "#/$defs/field"
+            },
+            "shell": {
+              "$ref": "#/$defs/field"
+            },
+            "target": {
+              "$ref": "#/$defs/field"
+            },
+            "target_user": {
+              "$ref": "#/$defs/field"
+            },
+            "uid": {
+              "$ref": "#/$defs/field"
+            },
+            "user": {
+              "$ref": "#/$defs/field"
+            },
+            "users": {
+              "$ref": "#/$defs/field"
+            },
+            "value": {
+              "$ref": "#/$defs/field"
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "minProperties": 1
+        }
+      },
+      "required": [
+        "observation_id",
+        "source_index",
+        "kind",
+        "raw_ref",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": [
+            "null",
+            "integer",
+            "string"
+          ],
+          "maxLength": 4096
+        },
+        "reason": {
+          "enum": [
+            null,
+            "absent",
+            "invalid_integer",
+            "malformed_value",
+            "unsupported_value",
+            "unavailable_value"
+          ]
+        },
+        "raw_ref": {
+          "anyOf": [
+            {
+              "$ref": "urn:linvest:normalized:1.0#/$defs/positive_ref"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "encoding": {
+          "enum": [
+            "latin-1",
+            "journal-json"
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "reason",
+        "raw_ref"
+      ],
+      "additionalProperties": false
+    },
+    "stamp": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "maxLength": 20
+        },
+        "inode": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "maxLength": 20
+        },
+        "mode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "links": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "uid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "gid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "size": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "maxLength": 20
+        },
+        "mtime_ns": {
+          "type": "integer",
+          "minimum": -9223372036854775808,
+          "maximum": 9223372036854775807
+        },
+        "ctime_ns": {
+          "type": "integer",
+          "minimum": -9223372036854775808,
+          "maximum": 9223372036854775807
+        },
+        "raw_ref": {
+          "$ref": "urn:linvest:normalized:1.0#/$defs/positive_ref"
+        }
+      },
+      "required": [
+        "device",
+        "inode",
+        "mode",
+        "links",
+        "uid",
+        "gid",
+        "size",
+        "mtime_ns",
+        "ctime_ns",
+        "raw_ref"
+      ],
+      "additionalProperties": false
+    },
+    "filesystem": {
+      "type": "object",
+      "properties": {
+        "header_ref": {
+          "$ref": "urn:linvest:normalized:1.0#/$defs/positive_ref"
+        },
+        "member": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "encoding": {
+                  "enum": [
+                    "utf-8",
+                    "latin-1"
+                  ]
+                },
+                "raw_ref": {
+                  "$ref": "urn:linvest:normalized:1.0#/$defs/positive_ref"
+                }
+              },
+              "required": [
+                "value",
+                "encoding",
+                "raw_ref"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parent_member_ref": {
+          "anyOf": [
+            {
+              "$ref": "urn:linvest:normalized:1.0#/$defs/positive_ref"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "header_ref",
+        "member",
+        "parent_member_ref",
+        "before",
+        "after"
+      ],
+      "additionalProperties": false
+    },
+    "source": {
+      "if": {
+        "required": [
+          "frame_ref"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/selector"
+          },
+          "name": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/name"
+          },
+          "payload": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/payload"
+          },
+          "reason": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/reason"
+          },
+          "interval": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/interval"
+          },
+          "metadata_offset": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/metadata_offset"
+          },
+          "name_bytes": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/name_bytes"
+          },
+          "file_offset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_size": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parser_id": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/parser_id"
+          },
+          "status": {
+            "enum": [
+              "metadata",
+              "unavailable",
+              "empty",
+              "partial",
+              "failed",
+              "malformed",
+              "parsed",
+              "unsupported",
+              "limit"
+            ]
+          },
+          "source_type": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/source_type"
+          },
+          "selection": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/selection"
+          },
+          "parent_metadata_offset": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/source/properties/parent_metadata_offset"
+          },
+          "frame_ref": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/positive_ref"
+          },
+          "filesystem": {
+            "$ref": "#/$defs/filesystem"
+          }
+        },
+        "required": [
+          "selector",
+          "name",
+          "payload",
+          "reason",
+          "interval",
+          "metadata_offset",
+          "name_bytes",
+          "file_offset",
+          "open_size",
+          "parser_id",
+          "status",
+          "source_type",
+          "selection",
+          "parent_metadata_offset",
+          "frame_ref"
+        ],
+        "additionalProperties": false
+      },
+      "else": {
+        "$ref": "urn:linvest:normalized:1.0#/$defs/source"
+      }
+    },
+    "diagnostic": {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "unsupported_syntax",
+              "unresolved_include"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "source_index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "enum": [
+              "unsupported_syntax",
+              "unresolved_include"
+            ]
+          },
+          "raw_ref": {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/positive_ref"
+          }
+        },
+        "required": [
+          "source_index",
+          "reason",
+          "raw_ref"
+        ],
+        "additionalProperties": false
+      },
+      "else": {
+        "anyOf": [
+          {
+            "$ref": "urn:linvest:normalized:1.0#/$defs/diagnostic"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source_index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reason": {
+                "const": "ambiguous_record"
+              },
+              "raw_ref": {
+                "$ref": "urn:linvest:normalized:1.0#/$defs/positive_ref"
+              }
+            },
+            "required": [
+              "source_index",
+              "reason",
+              "raw_ref"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/format"
+        },
+        "version": {
+          "const": "1.3"
+        },
+        "registry_version": {
+          "const": "1.3"
+        },
+        "sensitivity": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/sensitivity"
+        },
+        "manifest_sha256": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/manifest_sha256"
+        },
+        "capture_id": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/capture_id"
+        },
+        "bundle_id": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/bundle_id"
+        },
+        "capture_state": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/capture_state"
+        },
+        "capture_reasons": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/capture_reasons"
+        },
+        "context": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/context"
+        },
+        "config": {
+          "type": "object",
+          "properties": {
+            "metadata_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4194304
+            },
+            "artifact_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8388608
+            },
+            "physical_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 33554432
+            },
+            "logical_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 67108864
+            },
+            "directory_entries": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1024
+            },
+            "records": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4608
+            },
+            "string_chars": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "references": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24576
+            },
+            "nodes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 393216
+            },
+            "work": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 819200
+            },
+            "seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          },
+          "required": [
+            "metadata_bytes",
+            "artifact_bytes",
+            "physical_bytes",
+            "logical_bytes",
+            "directory_entries",
+            "records",
+            "string_chars",
+            "depth",
+            "references",
+            "nodes",
+            "work",
+            "seconds"
+          ],
+          "additionalProperties": false
+        },
+        "parsers": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/parsers"
+        },
+        "coverage": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/coverage"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          },
+          "maxItems": 4608
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/observation"
+          },
+          "maxItems": 4608
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/diagnostic"
+          },
+          "maxItems": 4608
+        },
+        "attempts": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/attempts"
+        },
+        "artifacts": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/artifacts"
+        },
+        "plan": {
+          "$ref": "urn:linvest:normalized:1.2#/$defs/payload/properties/plan"
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "registry_version",
+        "sensitivity",
+        "manifest_sha256",
+        "capture_id",
+        "bundle_id",
+        "capture_state",
+        "capture_reasons",
+        "context",
+        "config",
+        "parsers",
+        "coverage",
+        "sources",
+        "observations",
+        "diagnostics",
+        "attempts",
+        "artifacts",
+        "plan"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -106,7 +106,7 @@ def _parser() -> argparse.ArgumentParser:
     normal.add_argument("--case", required=True)
     normal.add_argument("bundle_id", metavar="BUNDLE_ID")
     normal.add_argument("--manifest-sha256", metavar="HEX")
-    normal.add_argument("--normalized-version", choices=("1.0", "1.1", "1.2"))
+    normal.add_argument("--normalized-version", choices=("1.0", "1.1", "1.2", "1.3"))
     for command in (verify, analyze):
         command.add_argument(
             "bundle", metavar="BUNDLE", help="path to the bundle directory"

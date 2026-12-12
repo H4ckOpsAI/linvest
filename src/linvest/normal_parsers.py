@@ -7,12 +7,14 @@ from hashlib import sha256
 from types import MappingProxyType
 
 from . import live_sources, system_policy
+from . import normal_auth as auth
 from . import normal_linux as linux
 from . import normal_network as network
+from . import normal_system as system
 from .contract import Document, deterministic_bytes
 from .live_framing import BOOT
 from .normal_linux import Field, Malformed, Parsed
-from .normal_sources import SOURCE_TYPES, VOLATILE, SourceRecord
+from .normal_sources import SOURCE_TYPES, VOLATILE, Extent, SourceRecord
 
 __all__ = ["Field", "Malformed", "Parsed"]
 
@@ -255,7 +257,74 @@ NETWORK_FIELDS: dict[str, dict[str, FieldType]] = {
     "descriptor.enumeration": {"selected_descriptors": tuple},
     "descriptor.link": {"socket_inode": str, "disposition": str},
 }
-PROJECTED_FIELDS = B2_FIELDS | NETWORK_FIELDS
+SYSTEM_FIELDS: dict[str, dict[str, FieldType]] = {
+    "account.declaration": {
+        "name": str,
+        "uid": int,
+        "gid": int,
+        "gecos": str,
+        "home": str,
+        "shell": str,
+    },
+    "group.declaration": {"name": str, "gid": int, "members": str},
+    "identity.nss": {"database": str, "services": str},
+    "sudo.declaration": dict.fromkeys(
+        (
+            "declaration",
+            "alias_type",
+            "alias",
+            "body",
+            "users",
+            "hosts",
+            "run_as",
+            "modifiers",
+            "command",
+        ),
+        str,
+    ),
+    "cron.declaration": dict.fromkeys(
+        (
+            "schedule",
+            "user",
+            "command",
+            "environment_name",
+            "environment_value",
+            "period",
+            "delay",
+            "job",
+        ),
+        str,
+    ),
+    "systemd.declaration": {"section": str, "directive": str, "value": str},
+    "systemd.link": {"target": str},
+    "ssh.declaration": {"directive": str, "value": str},
+    "ssh.authorized_keys_stat": {"sampled_mode": int},
+    "cron.periodic_member": {"sampled_mode": int},
+    "authentication.file": dict.fromkeys(
+        (
+            "local_timestamp",
+            "offset_timestamp",
+            "host",
+            "program",
+            "pid_token",
+            "event",
+            "method",
+            "user",
+            "address",
+            "port",
+            "remote_host",
+            "pam_module",
+            "pam_service",
+            "session_uid",
+            "target_user",
+            "command_token",
+        ),
+        str,
+    ),
+    "journal.entry": dict.fromkeys((*auth.JOURNAL_FIELDS.values(), "disposition"), str),
+    "journal.result": {"exit_code": int, "flags": int},
+}
+PROJECTED_FIELDS = B2_FIELDS | NETWORK_FIELDS | SYSTEM_FIELDS
 FD_PATTERN = "fd.<number>"
 
 
@@ -478,7 +547,196 @@ B3_PARSERS = registry(
 )
 
 
+_UNIT_ROOTS = tuple(source.path for source in system_policy.INVENTORY["units"])
+_PERIODIC = tuple(
+    source.path
+    for source in system_policy.INVENTORY["cron"]
+    if source.kind == "membership"
+)
+SYSTEM_SCOPES = {
+    source.path: scope
+    for scope, sources in system_policy.INVENTORY.items()
+    for source in sources
+} | dict.fromkeys(("result", "stdout", "stderr"), "auth-journal")
+SYSTEM_METADATA = ("ssh.authorized_keys_stat", "cron.periodic_member")
+
+
+def _system(
+    kind: str,
+    selectors: tuple[str, ...],
+    parse: Callable[[bytes, str], Parsed],
+    *,
+    source_type: str = "regular_file",
+    record_bytes: int = system.RECORD_BYTES,
+) -> Parser:
+    return Parser(
+        "linux." + kind,
+        "1.0",
+        system_policy.SOURCE_FORMAT,
+        "1",
+        selectors,
+        kind,
+        source_type in ("regular_file", "journal_stdout"),
+        record_bytes,
+        parse,
+        source_type,
+    )
+
+
+C_PARSERS = registry(
+    (
+        *(
+            p
+            for p in dict.fromkeys(B3_PARSERS.values())
+            if p.format != system_policy.SOURCE_FORMAT
+        ),
+        _system("account.declaration", ("/etc/passwd",), system.account),
+        _system("group.declaration", ("/etc/group",), system.group),
+        _system("identity.nss", ("/etc/nsswitch.conf",), system.nss),
+        _system(
+            "sudo.declaration",
+            ("/etc/sudoers", "/etc/sudoers.d::member"),
+            system.sudoers,
+        ),
+        _system(
+            "cron.declaration",
+            (
+                "/etc/crontab",
+                "/etc/anacrontab",
+                "/etc/cron.d::member",
+                "/var/spool/cron::member",
+                "/var/spool/cron/crontabs::member",
+            ),
+            system.cron,
+        ),
+        _system(
+            "cron.periodic_member",
+            tuple(root + "::metadata" for root in _PERIODIC),
+            system.sampled_mode,
+            source_type="metadata_only",
+            record_bytes=system_policy.STAMP.size,
+        ),
+        _system(
+            "systemd.declaration",
+            tuple(
+                root + "::" + selection
+                for root in _UNIT_ROOTS
+                for selection in ("unit-member", "member")
+            ),
+            system.unit,
+        ),
+        _system(
+            "systemd.link",
+            (
+                *(root + "::link" for root in _UNIT_ROOTS),
+                "/lib::unit::link",
+                *(
+                    root + "::" + selection + "::link"
+                    for root in _UNIT_ROOTS
+                    for selection in (
+                        "unit-member",
+                        "drop-in",
+                        "enablement",
+                        "unit-link",
+                    )
+                ),
+            ),
+            system.link,
+            source_type="symlink_target",
+            record_bytes=live_sources.LINK_BYTES,
+        ),
+        _system(
+            "ssh.declaration",
+            ("/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d::member"),
+            system.ssh,
+        ),
+        _system(
+            "ssh.authorized_keys_stat",
+            ("/home::authorized-key-stat",),
+            system.sampled_mode,
+            source_type="metadata_only",
+            record_bytes=system_policy.STAMP.size,
+        ),
+        _system(
+            "authentication.file",
+            ("/var/log/auth.log", "/var/log/secure"),
+            auth.auth_file,
+        ),
+        _system(
+            "journal.entry",
+            ("stdout",),
+            auth.journal,
+            source_type="journal_stdout",
+            record_bytes=24576,
+        ),
+        _system(
+            "journal.result",
+            ("result",),
+            auth.journal_result,
+            source_type="journal_result",
+            record_bytes=system_policy.RESULT.size,
+        ),
+    )
+)
+
+
+def projection_span(parser: Parser, record: SourceRecord) -> Extent:
+    return (
+        system.metadata_span(record)
+        if parser.kind in SYSTEM_METADATA
+        else record.payload
+    )
+
+
+def projection_restricted(parser: Parser, record: SourceRecord) -> bool:
+    return bool(record.reason) or (
+        parser.kind in SYSTEM_FIELDS
+        and (
+            parser.kind == "journal.entry"
+            or parser.source_type == "regular_file"
+            and (
+                bool(record.file_offset)
+                or record.open_size is not None
+                and (record.file_offset or 0) + record.payload.length < record.open_size
+            )
+            or record.selector == "/lib::link"
+            and record.selection == "legacy"
+            # The literal legacy target describes the root link, not vendor inventory.
+        )
+    )
+
+
+def projected_records(
+    data: bytes, record: SourceRecord, parser: Parser
+) -> Iterable[system.Line]:
+    span = projection_span(parser, record)
+    if parser.kind in SYSTEM_FIELDS:
+        if parser.lines:
+            yield from system.lines(data, record, parser.kind)
+        else:
+            yield system.Line(span.offset, span.offset + span.length, name=record.name)
+        return
+    for start, stop, code in projection_records(
+        data, span.offset, span.offset + span.length, parser, record.reason
+    ):
+        yield system.Line(start, stop, code, name=record.name)
+
+
+def metadata_disposition(record: SourceRecord) -> str:
+    if record.source_type == "unavailable":
+        return "unavailable"
+    if record.frame and record.source_type in (
+        "directory_membership",
+        "metadata_only",
+        "journal_stderr",
+    ):
+        return "metadata"
+    return "unsupported"
+
+
 def projection_parser(parser: Parser, record: SourceRecord) -> Parser:
+    if parser.kind in SYSTEM_FIELDS:
+        return C_PARSERS[parser.format, parser.format_version, record.selector]
     if parser.kind in NETWORK_FIELDS:
         selector = FD_PATTERN if parser.kind == "descriptor.link" else record.selector
         return B3_PARSERS[parser.format, parser.format_version, selector]

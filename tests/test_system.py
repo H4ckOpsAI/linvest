@@ -1046,6 +1046,19 @@ def test_system_work_budget_and_explicit_recovery(
         assert len(network["sources"]) == 1188
         assert counts["descriptor.enumeration"] == 32
         assert not any(kind.startswith("socket.") for kind in counts)
+        from test_normal_system import measure
+        from test_normalize import read_dataset
+
+        with opened(workspace) as case:
+            c, metrics = measure(case, pub, monkeypatch, "maximum-byte-c")
+        wire, dataset = read_dataset(workspace, c)
+        assert len(dataset["sources"]) == 1188
+        counts = Counter(r["kind"] for r in dataset["observations"])
+        assert counts["cron.periodic_member"] == 48
+        assert counts["ssh.authorized_keys_stat"] == 8
+        assert counts["journal.result"] == 1
+        assert counts["journal.entry"] == 0
+        print(json.dumps(metrics | {"bytes": len(wire)}, sort_keys=True))
         assert (
             admitted(workspace, pub).snapshot.objects == verification.snapshot.objects
         )

@@ -3,6 +3,7 @@
 import stat
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import cast
 
 from . import live_sources as live
 from . import system_policy as system
@@ -54,6 +55,69 @@ class Extent:
         }
 
 
+_STAMP_KEYS = (
+    "device",
+    "inode",
+    "mode",
+    "links",
+    "uid",
+    "gid",
+    "size",
+    "mtime_ns",
+    "ctime_ns",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Filesystem:
+    offset: int
+    member: bytes
+    before: tuple[int, ...] | None
+    after: tuple[int, ...] | None
+    parent_member: Extent | None
+
+    def document(self, artifact_id: str) -> Document:
+        def stamp(value: tuple[int, ...] | None, offset: int) -> Document | None:
+            if value is None:
+                return None
+            result = dict(zip(_STAMP_KEYS, value, strict=True))
+            return {
+                **{
+                    key: str(number) if key in ("device", "inode", "size") else number
+                    for key, number in result.items()
+                },
+                "raw_ref": Extent(artifact_id, offset, system.STAMP.size).document(),
+            }
+
+        base = self.offset + system.METADATA.size
+        member = None
+        if self.member:
+            encoding = "utf-8"
+            try:
+                decoded = self.member.decode(encoding)
+            except UnicodeDecodeError:
+                encoding = "latin-1"
+                decoded = self.member.decode(encoding)
+            member = {
+                "value": decoded,
+                "encoding": encoding,
+                "raw_ref": Extent(
+                    artifact_id, base + 2 * system.STAMP.size, len(self.member)
+                ).document(),
+            }
+        return {
+            "header_ref": Extent(
+                artifact_id, self.offset, system.METADATA.size
+            ).document(),
+            "member": member,
+            "parent_member_ref": self.parent_member.document()
+            if self.parent_member
+            else None,
+            "before": stamp(self.before, base),
+            "after": stamp(self.after, base + system.STAMP.size),
+        }
+
+
 @dataclass(frozen=True, slots=True)
 class SourceRecord:
     selector: str
@@ -68,6 +132,22 @@ class SourceRecord:
     source_type: str = "reference"
     selection: str | None = None
     parent_metadata_offset: int | None = None
+    frame: Extent | None = None
+    filesystem: Filesystem | None = None
+
+    def reference_count(self) -> int:
+        fs = self.filesystem
+        return (
+            1
+            + int(self.frame is not None)
+            + (
+                1
+                + sum(x is not None for x in (fs.before, fs.after, fs.parent_member))
+                + bool(fs.member)
+                if fs
+                else 0
+            )
+        )
 
     def document(self) -> Document:
         return {
@@ -78,16 +158,29 @@ class SourceRecord:
             "interval": list(self.interval) if self.interval is not None else None,
             "metadata_offset": self.metadata_offset,
             "name_bytes": self.name_bytes,
-            "file_offset": self.file_offset,
-            "open_size": self.open_size,
+            "file_offset": str(self.file_offset)
+            if self.filesystem
+            else self.file_offset,
+            "open_size": str(self.open_size) if self.filesystem else self.open_size,
             "source_type": self.source_type,
             "selection": self.selection,
             "parent_metadata_offset": self.parent_metadata_offset,
+            **({"frame_ref": self.frame.document()} if self.frame else {}),
+            **(
+                {"filesystem": self.filesystem.document(self.payload.artifact_id)}
+                if self.filesystem
+                else {}
+            ),
         }
 
 
 def _interval(frame: Span) -> tuple[int, int, int, int]:
     return frame.start, frame.end, frame.mono, frame.until
+
+
+def _frame_extent(aid: str, frame: Span) -> Extent:
+    head = live.HEADER.size + len(frame.name)
+    return Extent(aid, frame.offset - head, head + len(frame.data))
 
 
 def _filesystem(
@@ -96,16 +189,22 @@ def _filesystem(
     source: system.Source,
     root: str,
     parent: int | None = None,
+    *,
+    system_details: bool = False,
+    parent_member: Extent | None = None,
 ) -> Iterator[SourceRecord]:
     # Public verification has checked the frame sequence, names, stamps and
     # extents against this same inventory and member-selection policy.
     frame = next(frames)
     at = frame.offset
     namesize, file_offset, open_size = system.METADATA.unpack_from(frame.data)
-    _, _, mode, links, *_ = system.STAMP.unpack_from(frame.data, system.METADATA.size)
+    before = cast(
+        tuple[int, ...], system.STAMP.unpack_from(frame.data, system.METADATA.size)
+    )
+    mode, links = before[2:4]
     prefix = system.METADATA.size + 2 * system.STAMP.size + namesize
     raw = frame.data[prefix:]
-    children: list[system.Source] = []
+    children: list[tuple[system.Source, Extent | None]] = []
     kind = source.kind
     if not mode:
         source_type = "unavailable"
@@ -113,18 +212,26 @@ def _filesystem(
         source_type = "symlink_target"
     elif stat.S_ISDIR(mode) and kind == "legacy":
         source_type = "metadata_only"
-        children.append(system.Source("", "unit", source.entries))
+        children.append((system.Source("", "unit", source.entries), None))
     elif stat.S_ISDIR(mode) and source.entries:
         source_type = (
             "unavailable"
             if not raw and frame.reason in live.ACCESS_FAILURES
             else "directory_membership"
         )
+        member_offset = at + prefix
         for name in system.members(raw, source):
             child = system.selected(source, name)
             if child is None:
                 raise Rejected("normalization.source")
-            children.append(child)
+            member_offset += system.COUNT.size
+            children.append(
+                (
+                    child,
+                    Extent(aid, member_offset, len(name)) if system_details else None,
+                )
+            )
+            member_offset += len(name)
     elif kind in ("metadata", "authorized-key-stat") and (
         kind == "metadata" or stat.S_ISREG(mode)
     ):
@@ -139,8 +246,25 @@ def _filesystem(
         source_type = "regular_file"
     else:
         source_type = "unavailable"
+    fs = None
+    if system_details:
+        name_start = prefix - namesize
+        after = cast(
+            tuple[int, ...],
+            system.STAMP.unpack_from(
+                frame.data, system.METADATA.size + system.STAMP.size
+            ),
+        )
+        fs = Filesystem(
+            at,
+            bytes(frame.data[name_start:prefix]),
+            before if any(before) else None,
+            after if any(after) else None,
+            parent_member,
+        )
     yield SourceRecord(
-        selector=root if parent is None else root + "::" + kind,
+        selector=(root if parent is None else root + "::" + kind)
+        + ("::link" if system_details and source_type == "symlink_target" else ""),
         name=root,
         payload=Extent(aid, at + prefix, len(raw)),
         reason=frame.reason,
@@ -152,9 +276,19 @@ def _filesystem(
         source_type=source_type,
         selection=kind,
         parent_metadata_offset=parent,
+        frame=_frame_extent(aid, frame) if system_details else None,
+        filesystem=fs,
     )
-    for child in children:
-        yield from _filesystem(frames, aid, child, root, at)
+    for child, member in children:
+        yield from _filesystem(
+            frames,
+            aid,
+            child,
+            root,
+            at,
+            system_details=system_details,
+            parent_member=member,
+        )
 
 
 def records(
@@ -163,6 +297,7 @@ def records(
     *,
     framed_names: bool = False,
     network: bool = False,
+    system_details: bool = False,
 ) -> Iterator[SourceRecord]:
     aid = artifact["artifact_id"]
     data = snapshot.objects[snapshot.artifacts[aid].sha256]
@@ -195,10 +330,13 @@ def records(
                     if result_reason
                     else "journal_" + frame.name,
                     selection="journal",
+                    frame=_frame_extent(aid, frame) if system_details else None,
                 )
         else:
             for source in system.INVENTORY[scope]:
-                yield from _filesystem(frames, aid, source, source.path)
+                yield from _filesystem(
+                    frames, aid, source, source.path, system_details=system_details
+                )
         return
 
     require(fmt == VOLATILE, "normalization.source")

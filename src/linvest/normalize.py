@@ -12,6 +12,7 @@ from .contract import (
     Document,
     Limits,
     Normalization12Limits,
+    Normalization13Limits,
     NormalizationLimits,
     Rejected,
     check_canonical_values,
@@ -39,14 +40,18 @@ from .normal_network import TABLE_HEADER, descriptor_metadata
 from .normal_parsers import (
     B2_PARSERS,
     B3_PARSERS,
+    C_PARSERS,
     PARSERS,
     PROJECTED_FIELDS,
     Field,
     Malformed,
     Parsed,
     Parser,
+    metadata_disposition,
+    projected_records,
     projection_parser,
-    projection_records,
+    projection_restricted,
+    projection_span,
 )
 from .normal_sources import Extent, SourceRecord, records
 from .persistence import verified
@@ -118,6 +123,7 @@ class _Dataset:
         line: Extent,
         span: Extent,
         fields: tuple[Field, ...],
+        context: Extent | None = None,
     ) -> str:
         code = ""
         normalized = {}
@@ -137,7 +143,7 @@ class _Dataset:
             }
             if field.encoding is not None:
                 normalized[field.name]["encoding"] = field.encoding
-            if field.issue not in (None, "unobserved"):
+            if field.issue not in (None, "unobserved", "unavailable_value"):
                 code = "invalid_field"
         ref = self.ref(line, span)
         self.append(
@@ -150,6 +156,7 @@ class _Dataset:
                 "kind": parser.kind,
                 "raw_ref": ref,
                 "fields": normalized,
+                **({"context_ref": self.ref(context, span)} if context else {}),
             },
         )
         return code
@@ -167,15 +174,14 @@ class _Dataset:
         )
 
     def parse_projected(self, record: SourceRecord, parser: Parser, index: int) -> str:
-        span = record.payload
+        span = projection_span(parser, record)
         data = self.snapshot.objects[self.snapshot.artifacts[span.artifact_id].sha256]
         oracle = projection_parser(parser, record)
         issues: set[str] = set()
         successes = 0
         header = False
-        for start, stop, code in projection_records(
-            data, span.offset, span.offset + span.length, parser, record.reason
-        ):
+        for candidate in projected_records(data, record, oracle):
+            start, stop, code = candidate.start, candidate.stop, candidate.code
             self.budget.tick(1 + (stop - start) // 256)
             if code == TABLE_HEADER:
                 header = True
@@ -187,11 +193,11 @@ class _Dataset:
             else:
                 try:
                     raw = data[start:stop]
-                    parsed = parser.parse(raw, record.name)
+                    parsed = parser.parse(raw, candidate.name)
                     if type(parsed) is not Parsed:
                         raise ParserContract
                     if parser.parse is not oracle.parse and parsed != oracle.parse(
-                        raw, record.name
+                        raw, candidate.name
                     ):
                         raise ParserContract
                     if not parsed.fields:
@@ -207,6 +213,12 @@ class _Dataset:
                         if (
                             type(offset) is not int
                             or type(length) is not int
+                            or parsed.problem_code
+                            not in (
+                                "malformed_input",
+                                "unsupported_syntax",
+                                "unresolved_include",
+                            )
                             or not (0 <= offset < offset + length <= stop - start)
                         ):
                             raise ParserContract
@@ -228,6 +240,7 @@ class _Dataset:
                         Extent(span.artifact_id, start, stop - start),
                         span,
                         parsed.fields,
+                        candidate.context,
                     )
                     if parsed.problem is not None:
                         offset, length = parsed.problem
@@ -236,9 +249,9 @@ class _Dataset:
                             span,
                             start + offset,
                             start + offset + length,
-                            "malformed_input",
+                            parsed.problem_code,
                         )
-                        issues.add("malformed_input")
+                        issues.add(parsed.problem_code)
             if code:
                 issues.add(code)
                 self._diagnostic(index, span, start, stop, code)
@@ -247,10 +260,12 @@ class _Dataset:
                     self.failures[
                         index, Extent(span.artifact_id, start, stop - start)
                     ] = code
-        return projected_status(successes, issues, bool(record.reason), header)
+        return projected_status(
+            successes, issues, projection_restricted(parser, record), header
+        )
 
     def parse(self, record: SourceRecord, parser: Parser, index: int) -> str:
-        span = record.payload
+        span = projection_span(parser, record)
         if parser.kind == "descriptor.link" and (
             metadata := descriptor_metadata(record)
         ):
@@ -352,14 +367,14 @@ class _Dataset:
         )
 
     def consume(self, record: SourceRecord, descriptor: Parser | None) -> None:
-        self.budget.refs(1)  # The source carries its own transport extent.
+        self.budget.refs(record.reference_count())
         index = len(self.sources)
         if record.source_type == "unavailable":
             status = "unavailable"
         elif descriptor is not None:
             status = self.parse(record, descriptor, index)
         else:
-            status = "unsupported"
+            status = metadata_disposition(record)
         self.append(
             self.sources,
             {
@@ -371,6 +386,8 @@ class _Dataset:
 
 
 def _parsers(version: str) -> Mapping[tuple[str, str, str], Parser]:
+    if version == "1.3":
+        return C_PARSERS
     if version == "1.2":
         return B3_PARSERS
     return B2_PARSERS if version == "1.1" else PARSERS
@@ -405,9 +422,13 @@ def _sources(
                 artifact["method"] == "synthetic" and artifact["source"] in allowed,
                 "unsupported.normalization_profile",
             )
-        if version == "1.2":
+        if version in ("1.2", "1.3"):
             source_records = records(
-                snapshot, artifact, framed_names=True, network=True
+                snapshot,
+                artifact,
+                framed_names=True,
+                network=True,
+                system_details=version == "1.3",
             )
         elif version == "1.1":
             source_records = records(snapshot, artifact, framed_names=True)
@@ -461,6 +482,7 @@ def _payload(
 
 _NORMALIZATION_LIMITS = NormalizationLimits()
 _NORMALIZATION_12_LIMITS = Normalization12Limits()
+_NORMALIZATION_13_LIMITS = Normalization13Limits()
 
 
 def normalization_ceiling(version: str | None) -> Limits:
@@ -469,6 +491,8 @@ def normalization_ceiling(version: str | None) -> Limits:
         return DEFAULT_LIMITS
     if version == "1.2":
         return _NORMALIZATION_12_LIMITS
+    if version == "1.3":
+        return _NORMALIZATION_13_LIMITS
     require(version in (None, "1.1"), "unsupported.normalized_version")
     return _NORMALIZATION_LIMITS
 
@@ -520,7 +544,9 @@ def normalize(
     validation = budget.phase()
     validate_schema(
         document,
-        "normalized-1.2"
+        "normalized-1.3"
+        if version == "1.3"
+        else "normalized-1.2"
         if version == "1.2"
         else "normalized-1.1"
         if version == "1.1"

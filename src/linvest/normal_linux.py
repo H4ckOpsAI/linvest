@@ -31,6 +31,7 @@ class Parsed:
     fields: tuple[Field, ...]
     # The first record-level issue with supporting bytes, if any.
     problem: tuple[int, int] | None = None
+    problem_code: str = "malformed_input"
 
 
 PID_MAX = 2**31 - 1

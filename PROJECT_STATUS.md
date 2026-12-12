@@ -1,11 +1,11 @@
 # Linvest project status
 
-**M01–M09, M10-A, M10-B1 and M10-B2 including R1 are approved on main at
-`a416cdc`.** The approved baseline passed 781 cases on CPython 3.14.10
-and the isolated CPython 3.11.15 installed wheel, with zero skips.
-The maintainer authorized M10-B3 on that revision. The B3 review
-baseline is `cbcbaae` on `review/m10b3-network-socket-descriptor`.
-The working tree contains the focused M10-B3-R1 review corrections.
+**M01–M09, M10-A, M10-B1, M10-B2 and M10-B3 including their approved
+corrections are complete on main at `84d7084`.** The baseline passed
+858 cases on CPython 3.14.10 source and CPython 3.11.15 installed wheel,
+with zero skips. The maintainer authorized M10-C on that revision. The
+working tree implements normalized 1.3 for system configuration and
+authentication evidence, with qualification recorded below.
 
 ## Recovery baseline and completed milestones
 
@@ -34,8 +34,8 @@ Estimates are focused engineer-days for one experienced contributor with access 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
 | 2 · M10-B2 host, process and namespace parsers | 10-B1 | Typed volatile observations with exact lexical support, scoped identity components, preserved races and qualified mixed-inventory workloads. | Approved |
-| 2 · M10-B3 socket and descriptor parsers | 10-B2 | Normalize installed socket tables and selected descriptor observations with exact provenance and measured dense mixed workloads. | Implemented, pending review |
-| 2 · M10-C system and authentication parsers | 10-B3 | Expand account, privilege, persistence, SSH and log grammars. Qualify variants, malformed data and unresolved identities on named images for the Linux investigation engine gate. | Pending |
+| 2 · M10-B3 socket and descriptor parsers | 10-B2 | Normalize installed socket tables and selected descriptor observations with exact provenance and measured dense mixed workloads. | Approved |
+| 2 · M10-C system and authentication parsers | 10-B3 | Expand account, privilege, scheduling, unit, SSH and log grammars. Validate exact provenance, projection completeness, combined capacity and historical regeneration. | Qualified, pending review |
 | 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
 | 3 · M13 investigation reports | 11 | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
 | 3 · M14 qualification | Start at 05-B; gate after 13 | Golden replay, tamper and hostile-input suites, egress tests and named full VM matrix. Measure runtime, memory, disk use, coverage and baseline/seeded detection outcomes under a documented profile. | 5–8 |
@@ -662,8 +662,46 @@ Explicit normalized 1.0 and 1.1 regenerated the `a416cdc` bytes.
 Original bytes and file metadata were preserved.
 [R1 contract, paired cases and qualification](docs/M10B3_Network_Socket_Descriptor_Parsers.md#m10-b3-r1-resource-policy-and-unix-boundaries)
 
+## M10-C system configuration and authentication normalization
+
+The explicit normalized 1.3 path projects the verified installed system
+inventory, filesystem samples and member chains, local account and group
+declarations, NSS, sudoers, cron, anacron, systemd, SSH, selected
+authorized-key metadata, authentication files and journal records. It
+retains the B2/B3 volatile projection and the installed lower verifier
+ceilings. Automatic version selection stays live 1.1 and synthetic 1.0.
+All three historical versions regenerated baseline bytes on the matched
+ordinary-user capture. No acquisition code or dependency lock changed.
+[Source matrix, field contract and qualification](docs/M10C_System_Authentication_Parsers.md)
+
+Ordinary-user capture on private Kali ext4 admitted 198,575 original
+bytes across 14 scopes. CPython 3.14.10 source and CPython 3.11.15
+installed wheel produced the same 1,521,624-byte normalized 1.3 output
+under network and process-execution denial with the original bytes
+and metadata preserved. Controlled fixtures exercise privilege text,
+auth-file tails and authorized-key metadata unavailable on this capture.
+
+The full CPython 3.14.10 source suite passed **881 cases in 362.45 s**.
+The isolated CPython 3.11.15 installed-wheel suite passed **881 in
+346.77 s** with source imports disabled. Both had zero skips. Collection
+retained all 858 baseline IDs and added 23. Ruff lint, format and security
+checks, strict mypy, seven installed schemas, eight frozen fixture
+checksums, independent canonical comparisons and offline lock and
+dependency checks passed. The pinned setuptools 80.9.0 offline build and
+reinstall matched all 44 package members byte for byte.
+
+The dense B2/B3/C source workload produced 3,503,555 bytes and used
+710,927 work units, 343,606 nodes, 21,351 refs and 4,032 rows in 7.250 s.
+The installed wheel normalized the same generated workload shape in
+7.466 s. The exact 4,292,312-byte original requalified under 1.1 and 1.2
+and produced a 1,449,035-byte 1.3 dataset. Lower operator limits,
+installed upper-bound exhaustion, callback recovery, projection tamper
+and publication retry tests passed. The 1.3 capacity decision retains
+the cooperative ten-second deadline. Peak traced allocations were
+measured separately with instrumentation. Further distribution
+qualification and M11 correlation and evaluation budgets are open.
+
 ## Next actionable task
 
-Maintainer review of M10-B3-R1 and the outstanding B3 approval.
-After approval and separate authorization, M10-C can extend installed
-system and authentication grammars with combined-workload qualification.
+Maintainer review of the qualified M10-C change. M11 requires separate
+maintainer authorization.

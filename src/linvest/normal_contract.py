@@ -12,13 +12,18 @@ from .normal_parsers import (
     FIELD_TYPES,
     NETWORK_FIELDS,
     PROJECTED_FIELDS,
+    SYSTEM_FIELDS,
+    SYSTEM_SCOPES,
     TABLE_KINDS,
     Field,
     Malformed,
     Parsed,
     Parser,
+    metadata_disposition,
+    projected_records,
     projection_parser,
-    projection_records,
+    projection_restricted,
+    projection_span,
 )
 from .normal_sources import Extent, SourceRecord
 from .reader import Snapshot
@@ -92,7 +97,7 @@ def checked_fields(
         ):
             raise ParserContract
         if advanced:
-            _check_projected_field(field, expected[field.name], string_chars)
+            _check_projected_field(field, expected[field.name], string_chars, kind)
         elif field.encoding is not None or not _claim(
             kind,
             field.name,
@@ -104,7 +109,9 @@ def checked_fields(
         seen.add(field.name)
 
 
-def _check_projected_field(field: Field, expected: object, string_chars: int) -> None:
+def _check_projected_field(
+    field: Field, expected: object, string_chars: int, kind: str
+) -> None:
     if field.issue is not None:
         if (
             field.value is not None
@@ -116,6 +123,7 @@ def _check_projected_field(field: Field, expected: object, string_chars: int) ->
                 "duplicate_field",
                 "malformed_value",
                 "unsupported_value",
+                *(("unavailable_value",) if kind == "journal.entry" else ()),
             )
             or bool(field.length) != (field.issue != "absent")
         ):
@@ -124,7 +132,12 @@ def _check_projected_field(field: Field, expected: object, string_chars: int) ->
     if (
         type(field.value) is not expected
         or not field.length
-        or field.encoding not in (None, "latin-1")
+        or field.encoding
+        not in (
+            None,
+            "latin-1",
+            *(("journal-json",) if kind == "journal.entry" else ()),
+        )
         or field.encoding is not None
         and not isinstance(field.value, str)
         or isinstance(field.value, tuple)
@@ -157,6 +170,8 @@ def interpretation_status(successes: int, issues: set[str], restricted: bool) ->
         return "partial" if issues or restricted else "parsed"
     if issues.intersection(("parser_failed", "parser_contract")):
         return "failed"
+    if "unsupported_syntax" in issues:
+        return "partial"
     if "record_byte_limit" in issues:
         return "limit"
     if issues.intersection(
@@ -175,6 +190,8 @@ def projected_status(
 
 
 def empty_status(record: SourceRecord, parser: Parser) -> str:
+    if parser.kind in SYSTEM_FIELDS and projection_restricted(parser, record):
+        return "partial"
     if parser.kind == "descriptor.enumeration" and record.reason == "record_limit":
         return "partial"
     if record.reason and record.reason != "malformed_input":
@@ -200,7 +217,7 @@ def _projection(
     budget: Budget,
 ) -> int:
     """Replay one source's projection independently of the candidate rows."""
-    span = record.payload
+    span = projection_span(parser, record)
     issues: set[str] = set()
     successes = recovered = 0
     header = False
@@ -240,9 +257,8 @@ def _projection(
     else:
         oracle = projection_parser(parser, record)
         data = snapshot.objects[snapshot.artifacts[span.artifact_id].sha256]
-        for start, stop, code in projection_records(
-            data, span.offset, span.offset + span.length, oracle, record.reason
-        ):
+        for candidate in projected_records(data, record, oracle):
+            start, stop, code = candidate.start, candidate.stop, candidate.code
             length = stop - start
             budget.tick(1 + length // 256)
             line = Extent(span.artifact_id, start, length)
@@ -262,7 +278,7 @@ def _projection(
                 continue
             raw = data[start:stop]
             try:
-                parsed = oracle.parse(raw, record.name)
+                parsed = oracle.parse(raw, candidate.name)
                 if type(parsed) is not Parsed:
                     raise Rejected("normalization.projection")
                 if not parsed.fields:
@@ -283,6 +299,8 @@ def _projection(
                 raise Rejected("normalization.projection")
             require(
                 set(row["fields"]) == {f.name for f in parsed.fields}
+                and row.get("context_ref")
+                == (candidate.context.document() if candidate.context else None)
                 and all(
                     _matches_field(f, row["fields"][f.name], line)
                     for f in parsed.fields
@@ -295,11 +313,11 @@ def _projection(
                 offset, size = parsed.problem
                 problem = Extent(span.artifact_id, start + offset, size)
                 problem.check(line)
-                diagnose(problem, "malformed_input")
-            if any(f.issue is not None for f in parsed.fields):
+                diagnose(problem, parsed.problem_code)
+            if any(f.issue not in (None, "unavailable_value") for f in parsed.fields):
                 diagnose(line, "invalid_field")
         expected_status = projected_status(
-            successes, issues, bool(record.reason), header
+            successes, issues, projection_restricted(parser, record), header
         )
     require(
         next(observations, None) is None and next(diagnostics, None) is None,
@@ -328,6 +346,12 @@ def selected_parser(
     if descriptor_frame and FD_SELECTOR.fullmatch(selector):
         selector = FD_PATTERN
     parser = parsers.get((fmt, version, selector))
+    if (
+        parser
+        and parser.kind in SYSTEM_FIELDS
+        and SYSTEM_SCOPES.get(record.name) != scope
+    ):
+        return None
     if parser and parser.kind in NETWORK_FIELDS:
         if parser.kind in TABLE_KINDS.values():
             if not scope == selector == record.name:
@@ -402,24 +426,26 @@ def validate_payload(
     for row, (record, parser) in zip(rows, verified_sources, strict=True):
         budget.tick()
         budget.rows(1)
-        budget.refs(1)
+        budget.refs(record.reference_count())
         require(
-            row["parser_id"] == (parser.identifier if parser else None)
-            and all(row[key] == value for key, value in record.document().items()),
+            row
+            == {
+                **record.document(),
+                "parser_id": parser.identifier if parser else None,
+                "status": row["status"],
+            },
             "normalization.source",
         )
         status = row["status"]
         if parser is None:
             require(
-                status
-                == (
-                    "unavailable"
-                    if record.source_type == "unavailable"
-                    else "unsupported"
-                ),
+                status == metadata_disposition(record),
                 "normalization.source_status",
             )
-        elif status in ("parsed", "empty") and parser.kind not in NETWORK_FIELDS:
+        elif (
+            status in ("parsed", "empty")
+            and parser.kind not in NETWORK_FIELDS.keys() | SYSTEM_FIELDS.keys()
+        ):
             span = record.payload
             require(
                 not record.reason
@@ -453,7 +479,11 @@ def validate_payload(
             else None
         )
         return (
-            metadata[0] if metadata else record.payload,
+            metadata[0]
+            if metadata
+            else projection_span(parser, record)
+            if parser
+            else record.payload,
             parser,
             rows[index]["status"],
         )
@@ -462,7 +492,7 @@ def validate_payload(
     observed: set[int] = set()
     projected_observations: dict[int, list[Document]] = {}
     projected_diagnostics: dict[int, list[Document]] = {}
-    ordered = payload["version"] == "1.2"
+    ordered = payload["version"] in ("1.2", "1.3")
     prior_index = -1
     for row in payload["observations"]:
         span, parser, status = source(row)
@@ -493,6 +523,12 @@ def validate_payload(
         )
         identities.add(identity)
         observed.add(index)
+        if (context := row.get("context_ref")) is not None:
+            require(
+                parser.kind in ("ssh.declaration", "systemd.declaration"),
+                "normalization.projection",
+            )
+            reference(Extent(**context), span)
         if parser.kind in PROJECTED_FIELDS:
             projected_observations.setdefault(index, []).append(row)
             continue

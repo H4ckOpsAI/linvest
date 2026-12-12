@@ -178,3 +178,16 @@ ceilings and the normalized 1.0 and 1.1 regeneration contracts retain
 their approved policies. M11 owns cross-source identity and relationships.
 Implementation and qualification are submitted for maintainer review.
 [Field contract, transport boundaries and measurements](M10B3_Network_Socket_Descriptor_Parsers.md)
+
+### M10-C normalized 1.3 under D06–D08
+
+The maintainer authorized the final system and authentication projection on
+main at `84d7084`. Normalized 1.3 is explicitly selectable. Automatic live
+and synthetic version selection remain 1.1 and 1.0, respectively. Versions
+1.0 through 1.2 retain their schemas, parser meanings and resource ceilings.
+1.3 adds verified system-frame identity, sampled metadata, lexical
+declarations and observations of authentication records. Acquisition
+coverage remains independent of interpretation. Original verification keeps
+its installed limits. Effective policy, cross-source identity, correlation
+and detection remain downstream. Implementation and qualification are
+subject to maintainer review. [System parser contract](M10C_System_Authentication_Parsers.md)

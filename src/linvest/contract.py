@@ -17,7 +17,12 @@ from referencing import Registry, Resource
 Document = dict[str, Any]
 Kind = Literal["manifest", "analysis"]
 Schema = Literal[
-    "manifest", "analysis", "normalized", "normalized-1.1", "normalized-1.2"
+    "manifest",
+    "analysis",
+    "normalized",
+    "normalized-1.1",
+    "normalized-1.2",
+    "normalized-1.3",
 ]
 
 
@@ -76,6 +81,17 @@ class Normalization12Limits(Limits):
     references: int = 16384
     nodes: int = 245760
     work: int = 524288
+
+
+@dataclass(frozen=True, slots=True)
+class Normalization13Limits(Normalization12Limits):
+    """Derived 1.3 ceilings for combined volatile and system evidence."""
+
+    metadata_bytes: int = 4 << 20
+    records: int = 4608
+    references: int = 24576
+    nodes: int = 393216
+    work: int = 819200
 
 
 @dataclass(frozen=True)
@@ -334,16 +350,13 @@ def validator(
         registry = registry.with_resource(
             manifest["$id"], Resource.from_contents(manifest)
         )
-    if kind in ("normalized-1.1", "normalized-1.2"):
-        historical = load("normalized")
-        registry = registry.with_resource(
-            historical["$id"], Resource.from_contents(historical)
-        )
-    if kind == "normalized-1.2":
-        previous = load("normalized-1.1")
-        registry = registry.with_resource(
-            previous["$id"], Resource.from_contents(previous)
-        )
+    versions = ("normalized", "normalized-1.1", "normalized-1.2", "normalized-1.3")
+    if kind in versions:
+        for name in versions[: versions.index(kind)]:
+            previous = load(name)
+            registry = registry.with_resource(
+                previous["$id"], Resource.from_contents(previous)
+            )
     checker = FormatChecker(formats=[])
 
     @checker.checks("linvest-utc", raises=ValueError)
