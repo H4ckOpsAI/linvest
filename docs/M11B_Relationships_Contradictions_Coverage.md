@@ -289,3 +289,89 @@ adequate observation scope. Bind any future finding to its evaluation,
 subject, evidence, applicable contradiction records, rationale, alternatives
 and evidence-linked human verification. The M14 full platform, I/O and
 dense normalization timing qualifications remain open.
+
+## M11-B-R1 review correction
+
+The public producer at `585f9f8` attached `fd.entries` as a
+`numbered_descriptor_frame` with a null descriptor. The defect added one
+`insufficient_evidence` relationship per directory with an enumeration
+frame. The corrected traversal matches the installed `FD_SELECTOR`
+grammar used by the identity index. This preserves zero and every numbered
+frame accepted by that grammar, including numbers outside the normalized
+descriptor range. Enumeration frames keep their own relationship kind.
+An absent enumeration still produces the existing gap with a null right
+endpoint.
+
+The review producer also let a restricted `worker.status` disagree
+with `proc.self` and attach the result to target relationships, even
+when the approved host PID-view assessment withheld that status sample.
+Cross-source host PID comparisons now use the approved acquisition-reason
+boundary. In a restricted worker status frame, mutually incompatible positive
+PID components can still support a local acquisition inconsistency. Those
+records remain outside target identity dependencies. A missing `proc.self`
+allows supported status PID bytes to anchor a hierarchy comparison within
+that status sample. It leaves the external procfs sample unobserved. Missing
+namespace evidence cannot resolve a PID view. Genuine supported PID
+hierarchy disagreements retain their component-level contradiction scope.
+
+For a restricted or changed target status frame, individually supported PID
+components can disagree with one another or with the selected directory
+number. The product identifies these as acquisition inconsistencies while
+preserving the approved identity index's unresolved or conflicting disposition.
+They can withhold bracket compatibility. They establish neither continuous
+process identity nor the cause of the disagreement. Start-tick and namespace
+change semantics retain their existing boundaries.
+
+The correction applies within unapproved correlation 1.0. Exact reconstruction
+rejects affected review products with `correlation.product_mismatch`. Regenerate
+them from the admitted original and normalized data. The corrected validator
+can admit byte-identical products where the correction has no effect. The
+review baseline product in the matched synthetic qualification case was
+rejected by the corrected installed validator.
+
+On that fixed input the product went from 63,427 to 62,595 bytes,
+34 to 33 relationships and 220 to 218 eligibility records. Both runtimes
+reproduced the corrected bytes and independently resolved all 97 positive
+extents. Independent compact sorted encoding calculated payload SHA-256
+`f4e8c0e02da6138c8a154b424d1be44eee0ee7d64c7195f8300b4bac4c94f186`.
+The corrected wire SHA-256 is
+`1cb68a5b74d15408b6673381a08992c7d1962dabb402bbf9a116210b1e41d860`.
+
+R1 regressions exercise numbered descriptor zero, socket, filtered, unavailable,
+malformed and out-of-range frames, absent enumeration, and unavailable
+enumeration. R2 vectors exercise restricted worker status, incompatible
+positive components in a partial worker frame, missing proc self, missing
+worker PID namespace evidence, restricted target status, positive
+target disagreements under restricted or changed acquisition, and clean PID
+hierarchy incompatibilities. The dense tests independently check the endpoint
+sets, every directory–table group, exact attempted-pair totals and exact
+numbered-descriptor counts. Earlier qualification measurements above describe
+the pre-correction review implementation.
+
+### R1 dense requalification
+
+Each case now emits 512 supported numbered-descriptor relationships, zero
+insufficient numbered-descriptor relationships and 32 separate enumeration
+relationships. Each lost 32 artificial relationships, 64 eligibility
+records, 96 aggregate records and 544 aggregate references. The 4,079 identity
+records and 30,607 identity references stayed constant. The matched workload
+preserved 128 groups covering exactly 327,680 socket pairs. Both interpreters
+charged 320 declaration pairs in addition to any socket pairs. The valid
+409,600-pair collision failed before publication at the key fan-out check
+in 7.667 s on source and 8.131 s on the wheel, including admission.
+
+| R1 measure | Source approved | Source matching | Wheel approved | Wheel matching |
+|---|---:|---:|---:|---:|
+| Relationships | 2,711 | 2,807 | 2,711 | 2,807 |
+| Contradictions | 4 | 4 | 4 | 4 |
+| Eligibility satisfied / unsatisfied / unknown | 5,680 / 180 / 970 | 5,680 / 308 / 970 | 5,680 / 180 / 970 | 5,680 / 308 / 970 |
+| Aggregate records / references | 26,692 / 103,337 | 28,396 / 110,677 | 26,692 / 103,337 | 28,396 / 110,677 |
+| Output bytes | 3,328,564 | 3,716,609 | 3,327,185 | 3,701,094 |
+| Shared work, publish / validate | 885,015 / 885,068 | 1,319,576 / 1,319,635 | 885,015 / 885,068 | 1,319,570 / 1,319,629 |
+| Admission / construction | 7.320 s / 2.804 s | 7.489 s / 3.022 s | 8.263 s / 3.061 s | 8.137 s / 3.556 s |
+| Full publish / validate | 10.144 s / 10.332 s | 10.540 s / 11.226 s | 11.344 s / 10.910 s | 11.713 s / 12.117 s |
+| Suite peak RSS at workload | 101,036 KiB | 103,488 KiB | 351,824 KiB | 351,824 KiB |
+
+Measurements use fresh synthetic acquisitions and the established separate
+phase deadlines. RSS includes previous tests in the process. All resource
+ceilings retain their review-baseline values.

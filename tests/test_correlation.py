@@ -469,7 +469,62 @@ def test_dense_and_high_collision(workspace, tmp_path, monkeypatch, repeat_inet)
         assert len(sockets) == (128 if repeat_inet else 32)
         pair_count = 327680 if repeat_inet else 0
         assert sum(e["context"].get("pair_count", 0) for e in sockets) == pair_count
-        assert payload["attempted_candidates"] >= pair_count
+        assert payload["attempted_candidates"] == pair_count + 320
+        evidence = payload["evidence"]
+        index = validated.index
+        descriptors = [
+            e for e in payload["relationships"] if e["kind"] == "process_descriptor"
+        ]
+        assert len(descriptors) == 512
+        assert (
+            len(
+                [
+                    e
+                    for e in payload["relationships"]
+                    if e["kind"] == "descriptor_enumeration"
+                ]
+            )
+            == 32
+        )
+        numbered = set()
+        for edge in descriptors:
+            assert edge["disposition"] == "supported_sampled"
+            (endpoint,) = payload["supports"][edge["right"]["support"]]
+            src = index.sources[evidence[endpoint]["source"]]
+            position = edge["context"]["descriptor"]
+            pid = edge["context"]["directory_pid"]
+            assert src.record.name == f"{pid}/fd.{position}"
+            numbered.add((pid, position))
+        assert numbered == {(pid, fd) for pid in procs for fd in range(16)}
+        if repeat_inet:
+            seen = set()
+            for edge in sockets:
+                ctx = edge["context"]
+                pid, table = ctx["directory_pid"], ctx["table_source"]
+                assert (pid, table) not in seen
+                seen.add((pid, table))
+                left, right = (
+                    [evidence[i] for i in payload["supports"][edge[side]["support"]]]
+                    for side in ("left", "right")
+                )
+                assert {index.sources[r["source"]].record.name for r in left} == {
+                    f"{pid}/fd.{fd}" for fd in range(16)
+                }
+                assert len(left) == 16
+                assert {r["source"] for r in right} == {table}
+                assert len(right) == 160
+                assert {r["observation_id"] for r in right} == {
+                    row.observation_id
+                    for row in index.samples(table)
+                    if row.scalar("socket_inode") == "12345"
+                }
+                assert ctx["pair_count"] == len(left) * len(right)
+            assert seen == {
+                (pid, src.index)
+                for pid in procs
+                for src in index.sources
+                if src.record.name in ("tcp", "tcp6", "udp", "udp6")
+            }
         counts = Counter(
             (e["kind"], e["disposition"]) for e in payload["relationships"]
         )
@@ -607,4 +662,182 @@ def test_config_and_independent_acquisition_gaps(workspace, monkeypatch, system_
     assert any(
         r["axis"] == "acquisition_coverage" and "coverage_partial" in r["reasons"]
         for r in eligibility
+    )
+
+
+def test_numbered_descriptor_selection(workspace, monkeypatch):
+    processes = {
+        42: process_links(
+            42,
+            b"0\n1\n2\n3",
+            {
+                "fd.0": b"socket:[12345]",
+                "fd.1": b"",
+                "fd.2": (b"", "permission_denied"),
+                "fd.3": (b"socket:[01]", "malformed_input"),
+            },
+        ),
+        43: process_links(43, b"4294967295", {"fd.4294967295": b"socket:[42]"}),
+        44: {"directory": (b"", "source_changed")},
+        45: process_links(45, (b"", "permission_denied"), {}),
+    }
+    with opened(workspace) as case:
+        pub = capture(case, monkeypatch, tables(), processes, host=consistent_host())
+        normal = normalize.normalize(case, pub.bundle_id, version="1.3")
+        args = case, pub.bundle_id, normal.analysis_id
+        result = correlate(*args)
+        checked = validate_correlation(*args, result.analysis_id)
+    payload = json.loads(checked.wire)["payload"]
+    selections = [
+        r for r in payload["relationships"] if r["kind"] == "process_descriptor"
+    ]
+    enumerations = [
+        r for r in payload["relationships"] if r["kind"] == "descriptor_enumeration"
+    ]
+    assert len(enumerations) == 3
+    observed = []
+    gaps = []
+    for relationship in selections:
+        endpoint = relationship["right"]
+        context = relationship["context"]
+        pid = context["directory_pid"]
+        if endpoint is None:
+            gaps.append(pid)
+            assert "descriptor_enumeration_unavailable" in reasons(
+                payload, relationship
+            )
+            continue
+        (reference,) = proof(payload, endpoint["support"])
+        record = checked.index.sources[reference["source"]].record
+        observed.append(
+            (pid, record.selector, context["descriptor"], context["descriptor_state"])
+        )
+        assert endpoint["type"] == "numbered_descriptor_frame"
+    assert observed == [
+        (42, "fd.0", 0, "socket_link_observed"),
+        (42, "fd.1", 1, "non_socket_target_filtered"),
+        (42, "fd.2", 2, "descriptor_unavailable"),
+        (42, "fd.3", 3, "descriptor_malformed"),
+        (43, "fd.4294967295", None, "outside_defensible_selection"),
+    ]
+    assert gaps == [44]
+
+
+@pytest.mark.parametrize(
+    "vector,host_state,process_state,disposition,expected",
+    [
+        ("restricted_worker", "unresolved", "unresolved", "insufficient_evidence", {}),
+        (
+            "partial_worker_conflict",
+            "unresolved",
+            "unresolved",
+            "insufficient_evidence",
+            {"pid:thread_group_id": ("acquisition_inconsistency", b"42", b"41")},
+        ),
+        ("missing_self", "unresolved", "unresolved", "insufficient_evidence", {}),
+        (
+            "missing_worker_namespace",
+            "unresolved",
+            "unresolved",
+            "insufficient_evidence",
+            {},
+        ),
+        ("restricted_target", "sampled", "unresolved", "insufficient_evidence", {}),
+        (
+            "partial_target_conflict",
+            "sampled",
+            "conflicting",
+            "contradicted_claim",
+            {
+                "pid:directory_pid": ("acquisition_inconsistency", b"43", b"46"),
+            },
+        ),
+        (
+            "changed_target",
+            "sampled",
+            "conflicting",
+            "contradicted_claim",
+            {
+                "pid:directory_pid": ("acquisition_inconsistency", b"43", b"46"),
+            },
+        ),
+        (
+            "hierarchy_conflict",
+            "conflicting",
+            "conflicting",
+            "contradicted_claim",
+            {
+                "namespace_pids:pid": ("identity_conflict", b"42\t8", b"7"),
+                "namespace_pids:namespace_thread_group_ids": (
+                    "identity_conflict",
+                    b"42\t8",
+                    b"42\t7",
+                ),
+            },
+        ),
+    ],
+)
+def test_pid_contradiction_context(
+    workspace, monkeypatch, vector, host_state, process_state, disposition, expected
+):
+    from test_normal_linux import status_bytes
+
+    target = process_samples(43, changed=False)
+    host = consistent_host()
+    if vector == "restricted_worker":
+        host["worker.status"] = (status_bytes(41), "read_error")
+    elif vector == "partial_worker_conflict":
+        host["worker.status"] = (
+            status_bytes(42).replace(b"Tgid:\t42", b"Tgid:\t41"),
+            "read_error",
+        )
+    elif vector == "missing_self":
+        host["proc.self"] = b"", "permission_denied"
+    elif vector == "missing_worker_namespace":
+        host["worker.ns.pid"] = b"", "permission_denied"
+    elif vector == "restricted_target":
+        target["status"] = status_bytes(43), "read_error"
+    elif vector in ("partial_target_conflict", "changed_target"):
+        target["status"] = (
+            status_bytes(43).replace(b"\nPid:\t43", b"\nPid:\t46"),
+            "source_changed" if vector == "changed_target" else "read_error",
+        )
+    elif vector == "hierarchy_conflict":
+        host["worker.status"] = status_bytes(42).replace(
+            b"NSpid:\t42\t7", b"NSpid:\t42\t8"
+        )
+    with opened(workspace) as case:
+        pub = capture(case, monkeypatch, tables(), {43: target}, host=host)
+        normal = normalize.normalize(case, pub.bundle_id, version="1.3")
+        args = case, pub.bundle_id, normal.analysis_id
+        result = correlate(*args)
+        checked = validate_correlation(*args, result.analysis_id)
+    payload = json.loads(checked.wire)["payload"]
+    assert checked.index.pid_view.resolution == host_state
+    assert checked.index.pid_view.process_worker_binding == "unobserved"
+    (proc,) = checked.index.processes
+    assert proc.resolution == process_state
+    (identity,) = (
+        r for r in payload["relationships"] if r["kind"] == "process_identity"
+    )
+    assert identity["disposition"] == disposition
+    contradictions = payload["contradictions"]
+
+    def raw(position):
+        return bytes(
+            checked.index.snapshot.resolve(**payload["evidence"][position]["raw_ref"])
+        )
+
+    claims = {
+        c["claim"]: (c["kind"], raw(c["left"]), raw(c["right"])) for c in contradictions
+    }
+    assert all(claims.get(key) == value for key, value in expected.items()), claims
+    if vector in ("partial_target_conflict", "changed_target"):
+        assert set(claims) == {"pid:directory_pid", "pid:thread_group_id"}
+        assert all(claim[0] == "acquisition_inconsistency" for claim in claims.values())
+    else:
+        assert claims == expected
+    assert len(claims) == len(contradictions)
+    assert len(identity["contradictions"]) == (
+        len(contradictions) if disposition == "contradicted_claim" else 0
     )

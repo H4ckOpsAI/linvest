@@ -1,10 +1,10 @@
 # Linvest project status
 
 **Checkpoints 1 and 2 and M11-A-R1 are approved on main at
-`4fbadbf`.** The maintainer authorized implementation and qualification
-of M11-B from that clean baseline. Correlation 1.0 is implemented in the
-working tree and qualified on the measured local configuration.
-Maintainer review is pending.
+`4fbadbf`.** The maintainer reviewed M11-B at `585f9f8` on
+`review/m11b-correlation-coverage` and authorized a focused correction to
+descriptor selection and restricted PID observation qualification.
+M11-B-R1 is implemented and locally qualified. Maintainer review is pending.
 
 ## Recovery baseline and completed milestones
 
@@ -33,7 +33,7 @@ Estimates are focused engineer-days for one experienced contributor with access 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
 | 3 · M11-A admission and identities | 10 | Exact replay of live normalized 1.3, immutable capture-scoped indexes, coverage inputs, deterministic publication and adversarial validation. | Approved at `4fbadbf` |
-| 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | Implemented and locally qualified, pending review |
+| 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | R1 locally qualified, pending review |
 | 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Pending authorization |
 | 3 · M13 investigation reports | 11-C | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
 | 3 · M14 qualification | Start at 05-B; gate after 13 | Golden replay, tamper and hostile-input suites, egress tests and named full VM matrix. Measure runtime, memory, disk use, coverage and baseline/seeded detection outcomes under a documented profile. | 5–8 |
@@ -882,10 +882,55 @@ dependency assessments. Its combined index and product consumed
 exhaustion and publication interruption and retry passed. Full
 per-kind, timing and memory results are in the M11-B specification.
 
+### M11-B-R1 implementation
+
+The correction uses the installed numbered descriptor grammar and preserves
+enumeration as its own relationship. Restricted PID samples retain positive
+local disagreements as acquisition inconsistencies under the approved identity
+view limits. The nine new public cases reproduce both review defects and
+validate the corrected behavior. Collection retained all 954 review
+baseline test IDs. See the [R1 contract and disposition](docs/M11B_Relationships_Contradictions_Coverage.md#m11-b-r1-review-correction).
+
+### M11-B-R1 qualification
+
+Sequential full tests with private ext4 synthetic cases on Kali 2026.4,
+Linux 7.2.15+kali-amd64, x86-64, passed **963 on CPython 3.14.10 source
+in 563.14 seconds** and **963 on the isolated CPython 3.11.15 installed
+wheel in 573.07 seconds**. Both had zero skips. The source ran
+`.venv/bin/python -m pytest -q -s --tb=short -ra`. The wheel ran from
+`/tmp` with `PYTHONPATH` unset using
+`python -I -m pytest -o pythonpath= -q -s --tb=short -ra /home/kali/linvest/tests`.
+Both used approved local execution for the historical Unix-domain socket
+fixture. The project environment and lock were retained.
+
+Ruff lint, format and source security, strict mypy on 42 modules, nine
+installed schemas, eight frozen checksums and independent canonical
+comparisons passed. Normalized 1.0–1.3 and investigation 1.0 regenerated
+byte for byte against approved main and the review baseline. Synthetic
+verification, replay, supplied analysis validation, 97 independently
+resolved correlation citations, execution denial and input immutability
+passed. The corrected installed validator rejected the affected review
+product. Resource exhaustion and publication interruption, cleanup and
+retry passed.
+
+Offline lock, locked sync and dependency checks passed with 21 applicable
+locked versions. The wheel built with setuptools 80.9.0 using
+`--no-build-isolation` and reinstalled offline in the isolated copy of the
+qualified 3.11 environment. All 55 source, wheel and installed files matched.
+Wheel SHA-256
+`52843cd05d9e9c0c61c52c30ea8399823c2e74da5d68dac6a5e5ea5283d9cd85`.
+
+The approved and matching dense cases each emitted 512 numbered descriptor
+relationships and 32 separate enumeration relationships. Both dropped 32
+artificial relationships. The matching case retained 327,680 socket pairs
+in 128 groups and charged 328,000 total attempted pairs. The 409,600-pair
+collision rejected a valid input before publication. The
+[R1 workload measurements](docs/M11B_Relationships_Contradictions_Coverage.md#r1-dense-requalification)
+record the corrected size, work, timing and capacity on both runtimes.
+
 ## Next actionable task
 
-Maintainer review of M11-B. M11-C requires separate authorization and
-the prerequisite, identity, temporal applicability and evaluation
-contracts defined in the M11-B specification. M14 retains qualification
-of I/O and dense normalization timing on the target matrix under
-the existing ten-second cooperative deadline.
+Maintainer review of M11-B-R1. M11-C continues to require separate
+authorization and the prerequisite, identity, temporal applicability
+and evaluation contracts in the M11-B specification. M14 retains
+target-matrix, I/O and dense normalization timing qualification.

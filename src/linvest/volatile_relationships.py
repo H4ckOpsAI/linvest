@@ -1,12 +1,12 @@
 """Process-directory, PID identity and inode comparisons under installed sampling."""
 
 from collections import defaultdict
-from collections.abc import Iterable
 from dataclasses import dataclass
 
 from .contract import Rejected
 from .eligibility import Assessment, assess_field
 from .identity import Observation, Process, Source
+from .normal_network import FD_SELECTOR
 from .normal_parsers import TABLE_KINDS
 from .relationship_model import Build
 
@@ -62,13 +62,18 @@ def _pid_conflicts(
     outer: Observation | None,
     inner: Observation | None,
     context: dict[str, int],
-) -> Iterable[int]:
+    *,
+    kind: str = "identity_conflict",
+    use_status_pid: bool = False,
+) -> tuple[int, ...]:
+    conflicts = []
+    hierarchy_outer = outer if outer is not None or not use_status_pid else status
     for left, left_key, right, right_key, end in (
         (status, "pid", outer, "pid", None),
         (status, "thread_group_id", outer, "pid", None),
         (status, "pid", status, "thread_group_id", None),
-        (status, "namespace_pids", outer, "pid", 0),
-        (status, "namespace_thread_group_ids", outer, "pid", 0),
+        (status, "namespace_pids", hierarchy_outer, "pid", 0),
+        (status, "namespace_thread_group_ids", hierarchy_outer, "pid", 0),
         (status, "namespace_pids", inner, "pid", -1),
         (status, "namespace_thread_group_ids", inner, "pid", -1),
         (status, "namespace_pids", status, "namespace_thread_group_ids", None),
@@ -80,24 +85,50 @@ def _pid_conflicts(
             right,
             right_key,
             context,
-            "identity_conflict",
+            kind,
             left_key + ":" + right_key,
             "incompatible_pid_view_components",
             end=end,
         )
         if conflict is not None:
-            yield conflict
+            conflicts.append(conflict)
+    return tuple(conflicts)
 
 
 def host_conflicts(b: Build) -> tuple[int, ...]:
     samples = {b.index.sources[i].record.name: i for i in b.index.pid_view_sources}
-    status = b.single(samples.get("worker.status"))
-    outer = b.single(samples.get("proc.self"))
-    if outer is None:
-        outer = status
-    return tuple(
-        _pid_conflicts(b, status, outer, b.single(samples.get("worker.pid")), {})
+
+    def qualified(name: str) -> Observation | None:
+        position = samples.get(name)
+        if position is None or b.index.sources[position].record.reason:
+            return None
+        return b.single(position)
+
+    status = qualified("worker.status")
+    if status is None:
+        # Complete fields in a restricted frame can disagree internally. They
+        # do not qualify the host PID view or contradict a target identity.
+        _pid_conflicts(
+            b,
+            b.single(samples.get("worker.status")),
+            None,
+            None,
+            {},
+            kind="acquisition_inconsistency",
+        )
+        return ()
+    return _pid_conflicts(
+        b,
+        status,
+        qualified("proc.self"),
+        qualified("worker.pid"),
+        {},
+        use_status_pid=True,
     )
+
+
+def _pid_kind(source: Source) -> str:
+    return "acquisition_inconsistency" if source.record.reason else "identity_conflict"
 
 
 def _directory_conflicts(
@@ -149,7 +180,7 @@ def _directory_conflicts(
         if head is not None and head != proc.directory_pid:
             conflicts.append(
                 b.conflict(
-                    "identity_conflict",
+                    _pid_kind(b.index.sources[sample.source_index]),
                     key + ":directory_pid",
                     directory,
                     b.field(sample, key),
@@ -157,7 +188,17 @@ def _directory_conflicts(
                     context,
                 )
             )
-    conflicts.extend(_pid_conflicts(b, status, None, None, context))
+    if status is not None:
+        conflicts.extend(
+            _pid_conflicts(
+                b,
+                status,
+                None,
+                None,
+                context,
+                kind=_pid_kind(b.index.sources[status.source_index]),
+            )
+        )
     return tuple(conflicts)
 
 
@@ -230,7 +271,7 @@ def directories(b: Build) -> tuple[Directory, ...]:
                 tuple(
                     b.index.sources[p]
                     for k, p in proc.samples.items()
-                    if k.startswith("fd.")
+                    if FD_SELECTOR.fullmatch(k)
                 ),
                 conflicts,
                 deps,
