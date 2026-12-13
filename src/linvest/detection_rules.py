@@ -9,7 +9,7 @@ from .contract import Document, deterministic_bytes, require
 from .identity import Observation
 from .normal_parsers import FIELD_TYPES, PROJECTED_FIELDS
 
-ENGINE = "linvest.detection.1.0"
+ENGINE = "linvest.detection.1.1"
 REGISTRY = "linvest.rules.1.0"
 # Lexical evidence indicators. No filesystem access uses these values.
 TEMP_ROOTS = ("/tmp/", "/var/tmp/", "/dev/shm/")

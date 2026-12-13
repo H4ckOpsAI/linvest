@@ -911,7 +911,7 @@
         "correlation_analysis_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "correlation_version": {"const": "1.0"},
         "correlation_engine": {"const": "linvest.correlation.1.0"},
-        "engine": {"const": "linvest.detection.1.0"},
+        "engine": {"enum": ["linvest.detection.1.0", "linvest.detection.1.1"]},
         "ruleset_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "config": {"$ref": "#/$defs/config"},
         "registry": {

@@ -576,6 +576,18 @@ class Evaluation:
                 found = False
                 for source in self.sources[scope]:
                     self.budget.tick()
+                    if (
+                        rule.scope == "visible"
+                        and source.record.selector == "directory"
+                    ):
+                        # The verified transport emits a directory failure frame
+                        # instead of all process samples, including both exe links.
+                        self.population(
+                            rule,
+                            scope,
+                            source,
+                            reason="selected_directory_executable_sources_missing",
+                        )
                     if source.record.selector not in selectors:
                         continue
                     found = True

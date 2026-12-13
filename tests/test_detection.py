@@ -564,6 +564,18 @@ def test_detection_dense(workspace, tmp_path, monkeypatch, matching):
         wire = json.loads(result.upstream.wire)["payload"]
         assert payload["summary"]["expanded_pairs"] == 0
         assert payload["summary"]["candidate_groups"] == (128 if matching else 0)
+        temporary = [
+            e
+            for e in payload["evaluations"]
+            if e["rule_id"] == "process.temporary_executable"
+        ]
+        assert len(temporary) == 64
+        for row in temporary:
+            assert row["status"] == "not_evaluated"
+            assert any(
+                "record_limit" in payload["dependencies"][i]["reasons"]
+                for i in row["blocking_dependencies"]
+            )
         assert wire["attempted_candidates"] == (328000 if matching else 320)
         grouped = [
             e
@@ -607,3 +619,197 @@ def test_detection_dense(workspace, tmp_path, monkeypatch, matching):
                 sort_keys=True,
             )
         )
+
+
+def test_systemd_execution_boundaries(workspace, monkeypatch, system_tree):  # noqa: F811
+    directives = (
+        "ExecStart",
+        "ExecStartPre",
+        "ExecStartPost",
+        "ExecReload",
+        "ExecStop",
+        "ExecStopPost",
+        "ExecCondition",
+    )
+    positives = {f"{key}=/tmp/literal-{i}".encode() for i, key in enumerate(directives)}
+    negatives = (
+        b'ExecStart="/tmp/quoted"',
+        b"ExecStart=/tmp/escaped\\ name",
+        b"ExecStart=-/tmp/prefixed",
+        b"ExecStart=/tmp/%i",
+        b"ExecStart=/tmp/${NAME}",
+        b"ExecStart=/tmp-archive/near",
+        b"ExecStart=",
+        b"ExecStart= \t",
+    )
+    unsupported = (
+        b"ExecStart=/tmp/no-section",
+        b"ExecStart=/tmp/wrong-section",
+        b"ExecUnrecognized=/tmp/unknown",
+    )
+    write(
+        system_tree,
+        "etc/systemd/system/example.service",
+        b"\n".join(
+            (
+                unsupported[0],
+                b"[Unit]",
+                unsupported[1],
+                b"[Service]",
+                unsupported[2],
+                *sorted(positives),
+                b"",
+            )
+        ),
+    )
+    write(
+        system_tree,
+        "run/systemd/system/transient.service",
+        b"\n".join(
+            (
+                b"[Service]",
+                *negatives,
+                b"",
+            )
+        ),
+    )
+    system = collect_all(system_tree, journal_stream(b"\0" * 5, b""))
+    with opened(workspace) as case:
+        _, _, args = publish_input(case, monkeypatch, tables(), system=system)
+        published, result = detection.detect(*args)
+        assert (
+            detection.validate_detection(*args, published.analysis_id).wire
+            == result.wire
+        )
+        payload = json.loads(result.wire)["payload"]
+        findings = index_findings(payload)
+        evaluated = {}
+        for ev in payload["evaluations"]:
+            if (
+                ev["rule_id"] != "systemd.temporary_exec"
+                or ev["subject"]["kind"] != "observation"
+            ):
+                continue
+            raw = raw_evidence(result, payload, ev)
+            evaluated[raw["observation"]] = (ev, raw)
+        assert {
+            line for line, (ev, _) in evaluated.items() if ev["status"] == "matched"
+        } == positives
+        for line in positives:
+            ev, raw = evaluated[line]
+            assert raw["declaration_context"] == b"[Service]"
+            assert raw["value"] == line.split(b"=", 1)[1]
+            assert findings[ev["evaluation_id"]]["severity"] == "medium"
+        for line in unsupported:
+            ev, raw = evaluated[line]
+            assert ev["status"] == "not_evaluated" and "value" not in raw
+            assert any(
+                payload["dependencies"][i]["field"] == "value"
+                for i in ev["blocking_dependencies"]
+            )
+        for line in negatives:
+            ev, _ = evaluated[line]
+            assert ev["status"] == "not_matched"
+
+
+def test_process_executable_population_boundaries(workspace, monkeypatch):
+    plain = {key: b"/usr/bin/fixture" for key in ("exe", "exe.after")}
+    matching = dict.fromkeys(plain, b"/tmp/literal (deleted)")
+    unavailable = dict.fromkeys(plain, (b"", "permission_denied"))
+    ids = ("process.temporary_executable", "process.deleted_executable")
+    with opened(workspace) as case:
+        _, _, clean_args = publish_input(
+            case,
+            monkeypatch,
+            tables(),
+            {42: process_samples(42, changed=False) | plain},
+            host=consistent_host(),
+            stage="f" * 32,
+        )
+        _, clean = detection.detect(*clean_args)
+        clean_rows = json.loads(clean.wire)["payload"]["evaluations"]
+        for rule_id in ids:
+            assert [e["status"] for e in clean_rows if e["rule_id"] == rule_id] == [
+                "not_matched",
+                "not_matched",
+            ]
+        processes = {
+            41: process_samples(41, changed=False) | matching,
+            42: process_samples(42, changed=False) | plain,
+            43: {"directory": (b"", "source_changed")},
+            44: process_samples(44, changed=False) | unavailable,
+            45: process_samples(45, changed=False)
+            | {
+                "exe": b"/tmp/bad\0 (deleted)",
+                "exe.after": b"/tmp/usable (deleted)",
+            },
+        }
+        _, _, args = publish_input(
+            case, monkeypatch, tables(), processes, host=consistent_host()
+        )
+        published, result = detection.detect(*args)
+        checked = detection.validate_detection(*args, published.analysis_id)
+        assert checked.wire == result.wire
+        doc = json.loads(result.wire)
+        payload = doc["payload"]
+        index = checked.upstream.index
+        by_pid = {p.directory_pid: p for p in index.processes}
+        directory = by_pid[43].samples["directory"]
+        missing = []
+        for rule_id in ids:
+            rows = [e for e in payload["evaluations"] if e["rule_id"] == rule_id]
+            by_source = Counter()
+            for ev in rows:
+                subject = ev["subject"]
+                source = index.sources[
+                    subject["source"]
+                    if subject["kind"] == "observation"
+                    else subject["position"]
+                ]
+                by_source[source.record.name, ev["status"]] += 1
+                assert index.scopes[source.scope].acquisition.coverage == "partial"
+                if source.record.name in ("43/directory", "44/exe", "44/exe.after"):
+                    assert subject["kind"] == "source_population"
+                    assert ev["status"] == "not_evaluated" and ev["support"] == []
+                if source.index == directory:
+                    missing.append(ev)
+                    assert ev["scopes"] == [source.scope]
+                    assert any(
+                        "selected_directory_executable_sources_missing"
+                        in payload["dependencies"][i]["reasons"]
+                        for i in ev["blocking_dependencies"]
+                    )
+            assert by_source == Counter(
+                {
+                    ("41/exe", "matched"): 1,
+                    ("41/exe.after", "matched"): 1,
+                    ("42/exe", "not_evaluated"): 1,
+                    ("42/exe.after", "not_evaluated"): 1,
+                    ("43/directory", "not_evaluated"): 1,
+                    ("44/exe", "not_evaluated"): 1,
+                    ("44/exe.after", "not_evaluated"): 1,
+                    ("45/exe", "not_evaluated"): 2,
+                    ("45/exe.after", "matched"): 1,
+                }
+            )
+        assert len(missing) == 2
+        assert index.sources[by_pid[45].samples["exe"]].status == "partial"
+        selection = index.samples(by_pid[43].enumeration)[0].component("selected_pids")
+        assert selection.value == (41, 42, 43, 44, 45) and selection.support is not None
+        path = product(workspace, published.analysis_id)
+        for substitute in (False, True):
+            mutated = deepcopy(doc)
+            rows = mutated["payload"]["evaluations"]
+            ev = next(
+                row
+                for row in rows
+                if row["evaluation_id"] == missing[0]["evaluation_id"]
+            )
+            if substitute:
+                ev["subject"]["position"] = by_pid[44].samples["exe"]
+            else:
+                rows.remove(ev)
+            mutated["analysis_id"] = sha(mutated["payload"])
+            path.write_bytes(encode(mutated))
+            with pytest.raises(Rejected, match="detection.product_mismatch"):
+                detection.validate_detection(*args, published.analysis_id)

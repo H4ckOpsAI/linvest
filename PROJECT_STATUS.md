@@ -975,8 +975,34 @@ CLI commands exited 0. Detection recorded 20 scoped negative and 139
 withheld evaluations, with zero findings. Exact input contents and
 metadata were retained.
 
+### M11-C-R1 review correction
+
+At review baseline `576a70d`, the systemd lexical predicate passed
+the public grammar boundary vectors. The mixed process vector reproduced
+omitted evaluations for a selected directory that failed before its
+executable-link frames were produced. Detection engine 1.1 now retains
+one withheld source population per executable rule, anchored to the
+verified directory failure and scope. The wire format and resource
+ceilings remain unchanged. Review-engine detection products require
+regeneration. See the [R1 contract and evidence](docs/M11C_Deterministic_Detection_Findings.md#m11-c-r1-predicate-and-population-review).
+
+The R1 sequential full suites passed **973 with zero skips** on both
+runtimes. Source CPython 3.14.10 took 684.16 seconds and isolated
+CPython 3.11.15 wheel took 704.95 seconds. All 971 baseline IDs
+were retained. Both dense cases retained their evaluation and finding
+counts. The matching case preserved 327,680 alternatives in 128 groups
+with zero expansions and used at most 359,613 detection work units
+through reconstruction. The benign and seeded outcomes matched
+the review baseline.
+
+Static, frozen fixture, canonical encoding, offline lock and packaging
+gates passed. Historical normalized 1.0–1.3, investigation 1.0 and
+correlation 1.0 matched approved main byte for byte. Both runtimes
+agreed on R1 detection bytes. Independent citation resolution,
+input immutability and reference replay passed.
+
 ## Next actionable task
 
-Maintainer review of M11-C. M13 consumes the validated detection product
+Maintainer review of M11-C-R1. M13 consumes the validated detection product
 for report presentation. M14 retains the
 target matrix, stalled-I/O, concurrency and dense normalization timing gates.

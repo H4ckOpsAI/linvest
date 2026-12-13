@@ -96,7 +96,7 @@ failure can leave private staging for operator review.
 
 ## Installed registry and rules
 
-`linvest.detection.1.0` selects `linvest.rules.1.0`. The bundled registry is
+`linvest.detection.1.1` selects `linvest.rules.1.0`. The bundled registry is
 closed and deterministic. Every rule below has version `1.0` and supplies
 a descriptor, declared field and relationship dependencies, context axes,
 severity rationale, observed claim, alternatives, human guidance and
@@ -451,8 +451,11 @@ sides of cited contradictions, and preserve compact exact endpoint sets or
 disclose any bounded display projection. Keep raw evidence and quotes
 restricted by default. Escape artifact-derived strings for each output
 format and treat them as data. Keep JSON or Markdown presentation output
-distinct from the durable restricted detection envelope. AI interpretation,
-additional collection and remediation are separate interfaces.
+distinct from the durable restricted detection envelope. For a withheld
+directory population, report the verified source and scope with its
+blocking reason. The selection link leads back through the admitted
+process group. AI interpretation, additional collection and remediation
+are separate interfaces.
 
 ## Changed files
 
@@ -470,3 +473,127 @@ Rule, predicate or guidance changes require an explicit version and
 compatibility disposition. A future policy may evaluate additional
 subjects or use stricter prerequisites. Historical products retain the
 rule and correlation versions under which they were created.
+
+## M11-C-R1 predicate and population review
+
+The maintainer authorized this review on `576a70d`. Detection contract
+1.0 keeps its wire structure, registry, predicates and ceilings.
+Engine `linvest.detection.1.1` identifies the corrected scheduling.
+The schema can describe both review and current engine identifiers.
+Exact validation under the installed engine requires regeneration of
+review-engine products. Historical normalized, investigation and
+correlation products retain their original bindings and meanings.
+
+### Systemd boundary qualification
+
+The test uses the public detection producer and validator over an acquired
+synthetic system tree. All seven installed Service execution directives
+match with supported literal temporary path tokens. The positive extents
+include the captured directive and value and its `[Service]` context.
+An unsupported `Exec`-prefixed directive, `ExecStart` under `[Unit]`,
+and `ExecStart` before any section each withhold evaluation because the
+installed normalization grammar withholds a usable value.
+
+With complete acquisition and interpretation, empty and whitespace-only
+resets, quoted or escaped first tokens, a systemd command prefix, specifier
+and variable tokens, and a `/tmp-archive` lookalike all yield scoped
+negative evaluations. The check concerns the first literal token.
+Effective unit merging, execution, and persistent activity remain
+outside the observation. The review baseline passed these checks and
+the predicate is retained.
+
+### Selected process populations
+
+The original scheduler walked executable-link source frames. In a mixed
+capture, an admitted directory failure frame remained visible through
+the process index and the rule's partial-scope dependencies, but neither
+executable rule scheduled the selected directory itself. The reproduction
+failed on the review baseline because both rules lacked that one
+withheld evaluation.
+
+Each rule now emits one `source_population` evaluation for each verified
+directory failure frame, with reason
+`selected_directory_executable_sources_missing`. The subject position
+addresses the actual directory failure source and its scope. The admitted
+process group links to the verified selection enumeration. Detection
+creates no executable observation or raw support extent for the gap.
+It charges both scheduled records and their links under the existing
+detection budget. There is no predicate attempt for the missing sample.
+Existing executable frames with unavailable contents continue to use
+their own withheld source populations.
+
+| Fixture subject | Temporary and deleted executable rule outcome |
+|---|---|
+| Supported temporary target with deletion marker | Both bracket observations match for each rule. |
+| Ordinary target under complete coverage | Both observations yield scoped negatives in the complete control capture. |
+| Same ordinary target in the mixed partial scope | Both observations are withheld under the existing negative policy. |
+| Selected directory that disappeared | One withheld directory population per rule. |
+| Both executable links denied | Two withheld source populations per rule. |
+| Partly interpreted target and supported bracket sibling | The partly interpreted source has a withheld row and population. The supported sibling matches under partial coverage. |
+
+The test resolves the actual selection, asserts the inventory for both rules,
+and rejects rehashed omission and substitution of a withheld directory
+evaluation. The process scope and observed selector continue to bound the
+unobserved host population. The dense regression checks that a record-limit
+boundary appears on the withheld negatives. The detector creates no subjects
+for processes outside verified selection and makes no host-wide absence
+claim. A fully supported row can still match within partial coverage.
+
+### R1 dense requalification
+
+The approved and matching workloads still schedule 1,272 and 1,368
+evaluations. Neither fixture contains failed directory frames. Their
+outcome and severity distributions match the original qualification.
+The corrected matching case still preserves 327,680 logical socket
+alternatives in 128 factored groups with zero expansions. Its 328,000
+correlation attempts and group-limit rejection remain covered.
+
+| Runtime and fixture | Detection records / references | Detection bytes | Production / validation seconds | Detection work, production / validation |
+|---|---:|---:|---:|---:|
+| 3.14.10 source, approved | 6,201 / 38,419 | 1,678,220 | 12.399 / 12.330 | 333,229 / 333,257 |
+| 3.14.10 source, matching | 6,453 / 42,679 | 1,871,962 | 12.269 / 12.347 | 359,581 / 359,612 |
+| 3.11.15 wheel, approved | 6,201 / 38,419 | 1,678,338 | 13.565 / 13.290 | 333,229 / 333,257 |
+| 3.11.15 wheel, matching | 6,453 / 42,679 | 1,878,353 | 13.575 / 13.535 | 359,582 / 359,613 |
+
+Times cover the public operation with reconstruction. Work is sampled
+through detection encoding and schema admission. Fixture wire lengths
+depend on their capture bindings. All resource ceilings remain at the
+existing values.
+
+Process peak RSS at the matching fixture was 133,728 KiB on source and
+129,748 KiB on the wheel, sampled within the respective regression suites.
+The benign fixture retained one low-severity legitimate temporary
+executable indicator and one informational shared inode candidate.
+Its outcome counts were 2 matched, 11 negative and 31 withheld.
+The seeded fixture retained 18 matched, 7 negative and 23 withheld.
+
+### R1 release qualification
+
+Sequential full tests used Kali Rolling 2026.4 x86-64 with a private
+ext4 case parent. CPython 3.14.10 source passed 973 in 684.16 seconds.
+CPython 3.11.15 installed wheel passed 973 in 704.95 seconds from
+outside the checkout with source imports disabled. Both had zero
+skips. All 971 review-baseline IDs and assertions were retained.
+Ruff lint, formatting and source S rules, strict mypy, ten
+installed schemas, eight frozen checksums, and independent canonical
+encoding of the frozen analysis all passed.
+
+The existing source and isolated wheel environments were reused.
+The offline lock, sync and dependency checks passed. The offline
+wheel built with setuptools 80.9.0 and `--no-build-isolation`.
+Offline reinstall, 58 source/wheel/installed file comparisons and
+21 applicable locked versions passed. Wheel SHA-256
+`3ff7a3733f322be503cc73d68a4babb2baf2b5f5bc49638d51469e153af6345b`.
+
+The fixed synthetic case reproduced normalized 1.0–1.3, investigation
+1.0 and correlation 1.0 byte for byte against approved main
+`9c9c3c0`. Source and wheel produced identical Detection 1.1 engine
+envelopes. Independent jq canonical encoding and payload digests
+matched. Both runtimes resolved 4,551 correlation and 2,643 detection
+citations. Original and pre-existing derived input immutability,
+synthetic replay, analysis validation, and audit-hook network and
+process-execution denial passed.
+
+R1 changes `detection.py`, `detection_rules.py`, the detection 1.0
+schema's engine vocabulary, `tests/test_detection.py`, this
+specification and `PROJECT_STATUS.md`.
