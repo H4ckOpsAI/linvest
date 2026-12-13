@@ -33,6 +33,7 @@ from .investigation import Policy
 from .live_profile import LIVE
 from .normalize import normalization_ceiling, normalize
 from .replay import ReplayPublicationError, replay
+from .report import ReportLimits, ReportPolicy, report, validate_report
 from .system_profile import SYSTEM
 
 
@@ -113,25 +114,36 @@ def _parser() -> argparse.ArgumentParser:
     detection = commands.add_parser(
         "detect", help="evaluate or validate installed investigation rules"
     )
-    detection.add_argument("--case", required=True)
-    detection.add_argument("bundle_id", metavar="BUNDLE_ID")
-    detection.add_argument("--normalized", required=True, metavar="HANDLE")
-    detection.add_argument(
-        "--validate", metavar="HANDLE", help="validate a case-local detection product"
+    reporting = commands.add_parser(
+        "report", help="render or validate a restricted investigation report"
     )
-    detection.add_argument("--manifest-sha256", metavar="HEX")
-    detection.add_argument(
-        "--tcp-review-port",
-        type=int,
-        metavar="PORT",
-        default=31337,
+    reporting.add_argument("--detection", required=True, metavar="HANDLE")
+    reporting.add_argument(
+        "--report-formats", choices=("json", "markdown", "both"), default="both"
     )
-    detection.add_argument(
-        "--detection-work",
+    reporting.add_argument(
+        "--report-work",
         type=int,
         metavar="N",
-        help="lower the detection-stage work ceiling",
+        help="lower the reporting-stage work ceiling",
     )
+    for command in (detection, reporting):
+        command.add_argument("--case", required=True)
+        command.add_argument("bundle_id", metavar="BUNDLE_ID")
+        command.add_argument("--normalized", required=True, metavar="HANDLE")
+        command.add_argument(
+            "--validate", metavar="HANDLE", help="validate a case-local product"
+        )
+        command.add_argument("--manifest-sha256", metavar="HEX")
+        command.add_argument(
+            "--tcp-review-port", type=int, metavar="PORT", default=31337
+        )
+        command.add_argument(
+            "--detection-work",
+            type=int,
+            metavar="N",
+            help="lower the detection-stage work ceiling",
+        )
     for command in (verify, analyze):
         command.add_argument(
             "bundle", metavar="BUNDLE", help="path to the bundle directory"
@@ -139,7 +151,16 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--manifest-sha256", metavar="HEX", help="independent manifest SHA-256"
         )
-    for command in (verify, analyze, collect, recover, generate, normal, detection):
+    for command in (
+        verify,
+        analyze,
+        collect,
+        recover,
+        generate,
+        normal,
+        detection,
+        reporting,
+    ):
         command.add_argument(
             "--format", dest="output", choices=("human", "json"), help="result format"
         )
@@ -309,7 +330,7 @@ def _run(argv: Sequence[str] | None) -> Exit:
             normalization_ceiling(args.normalized_version)
             if args.command == "normalize"
             else Normalization13Limits()
-            if args.command == "detect"
+            if args.command in ("detect", "report")
             else DEFAULT_LIMITS
         )
         config = load_config(
@@ -336,7 +357,8 @@ def _run(argv: Sequence[str] | None) -> Exit:
         return Exit.USAGE
 
     detection_policy = None
-    if args.command == "detect":
+    report_policy = None
+    if args.command in ("detect", "report"):
         try:
             processing = DetectionLimits(
                 work=DetectionLimits().work
@@ -352,11 +374,27 @@ def _run(argv: Sequence[str] | None) -> Exit:
                 processing=processing,
                 tcp_review_port=args.tcp_review_port,
             )
+            if args.command == "report":
+                report_policy = ReportPolicy(
+                    upstream=detection_policy,
+                    processing=ReportLimits(
+                        work=ReportLimits().work
+                        if args.report_work is None
+                        else args.report_work
+                    ),
+                )
         except (ValueError, Rejected):
             print("linvest: config.limit_value", file=sys.stderr)
             return Exit.USAGE
-    if args.command in ("collect", "recover", "replay", "normalize", "detect"):
-        return _case_command(args, config, detection_policy)
+    if args.command in (
+        "collect",
+        "recover",
+        "replay",
+        "normalize",
+        "detect",
+        "report",
+    ):
+        return _case_command(args, config, detection_policy, report_policy)
 
     try:
         with selected_parent(args.bundle) as (parent, name):
@@ -397,6 +435,7 @@ def _case_command(
     args: argparse.Namespace,
     config: Config,
     detection_policy: DetectionPolicy | None = None,
+    report_policy: ReportPolicy | None = None,
 ) -> Exit:
     if not args.case:
         print("linvest: capture requires --case", file=sys.stderr)
@@ -437,7 +476,25 @@ def _case_command(
             selected_parent(args.case) as (parent, name),
             storage.case_directory(parent, name) as case,
         ):
-            if detection_policy is not None:
+            if report_policy is not None:
+                inputs = (case, args.bundle_id, args.normalized, args.detection)
+                if args.validate is None:
+                    report_result = report(
+                        *inputs,
+                        formats=args.report_formats,
+                        policy=report_policy,
+                        expected_manifest_sha256=args.manifest_sha256,
+                    )
+                else:
+                    report_result = validate_report(
+                        *inputs,
+                        args.validate,
+                        formats=args.report_formats,
+                        policy=report_policy,
+                        expected_manifest_sha256=args.manifest_sha256,
+                    )
+                result.update(asdict(report_result))
+            elif detection_policy is not None:
                 selected = (case, args.bundle_id, args.normalized)
                 if args.validate is None:
                     publication, detection = detect(

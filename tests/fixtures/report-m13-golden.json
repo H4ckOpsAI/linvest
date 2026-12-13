@@ -1,0 +1,49 @@
+{
+  "headings": [
+    "## Investigation identification",
+    "## Executive summary",
+    "## Findings",
+    "## Coverage and uncertainty",
+    "## Detection outcomes",
+    "## Relationships and contradictions",
+    "## Evidence inventory",
+    "## Investigation guidance",
+    "## Reproducibility and citation definitions"
+  ],
+  "rules": [
+    "account.additional_uid_zero",
+    "account.conflicting_declarations",
+    "authentication.ssh_root_acceptance",
+    "cron.temporary_command",
+    "evidence.process_inconsistency",
+    "network.review_tcp_port",
+    "network.shared_inode_candidate",
+    "process.deleted_executable",
+    "process.temporary_executable",
+    "ssh.authorized_keys_writable",
+    "ssh.empty_password_declaration",
+    "sudo.nopasswd_all",
+    "systemd.temporary_exec"
+  ],
+  "benign": {
+    "outcomes": {"matched": 2, "not_matched": 11, "not_evaluated": 31},
+    "findings": [
+      ["network.shared_inode_candidate", "informational"],
+      ["process.temporary_executable", "low"]
+    ],
+    "markdown": [
+      "| Informational | 1 | `matched` | 2 |",
+      "| Low | 1 | `not_matched` | 11 |",
+      "| Medium | 0 | `not_evaluated` | 31 |",
+      "16 logical alternatives"
+    ]
+  },
+  "seeded": {
+    "outcomes": {"matched": 18, "not_matched": 7, "not_evaluated": 23},
+    "markdown": [
+      "### Low |",
+      "16 logical alternatives",
+      "withhold_single_identity"
+    ]
+  }
+}

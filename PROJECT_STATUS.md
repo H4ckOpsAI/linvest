@@ -1,10 +1,10 @@
 # Linvest project status
 
-**Checkpoints 1 and 2, M11-A and M11-B including their corrections are
-approved on main at `9c9c3c0`.** The maintainer authorized M11-C at that
-baseline. Detection 1.0 and its public workflow are implemented in the
-current working tree. Release qualification and maintainer review are
-tracked below.
+**Checkpoints 1 and 2 and M11-A through M11-C, including their approved
+corrections, are complete on main at `0b097ad`.** The maintainer authorized
+M13 at that baseline. Report 1.0, its restricted JSON and Markdown renderers
+and the public generation and validation workflow are implemented in the
+working tree. M13 qualification and maintainer review are tracked below.
 
 ## Recovery baseline and completed milestones
 
@@ -34,8 +34,8 @@ Estimates are focused engineer-days for one experienced contributor with access 
 |---|---|---|---:|
 | 3 · M11-A admission and identities | 10 | Exact replay of live normalized 1.3, immutable capture-scoped indexes, coverage inputs, deterministic publication and adversarial validation. | Approved at `4fbadbf` |
 | 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | Approved at `9c9c3c0` |
-| 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Implemented and locally qualified, pending review |
-| 3 · M13 investigation reports | 11-C | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
+| 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Approved at `0b097ad` |
+| 3 · M13 investigation reports | 11-C | Exact-replay JSON and Markdown with evidence citations, scope limitations, preserved outcomes and bounded, private publication. | Implemented and locally qualified, pending review |
 | 3 · M14 qualification | Start at 05-B; gate after 13 | Golden replay, tamper and hostile-input suites, egress tests and named full VM matrix. Measure runtime, memory, disk use, coverage and baseline/seeded detection outcomes under a documented profile. | 5–8 |
 | 3 · M15 reproducible installation and MVP release | 13, 14 | License, README, build/install instructions, verified offline x86-64 artifact, checksums, vulnerability reporting and contribution workflow. Rebuild in clean environments and install on fresh VMs without target compilation. **Deterministic MVP gate.** | 3–6 |
 | 4 · M12 optional AI interpretation | 11-C, 13 | Opt-in findings-only local adapter with injection, fabricated citation, tool denial, privacy and failure tests. Deterministic reporting works independently. External adapters require a separate disclosure design. | 4–8 |
@@ -1006,3 +1006,43 @@ input immutability and reference replay passed.
 Maintainer review of M11-C-R1. M13 consumes the validated detection product
 for report presentation. M14 retains the
 target matrix, stalled-I/O, concurrency and dense normalization timing gates.
+
+### M13 implementation and qualification
+
+Report 1.0 reconstructs the complete Detection 1.0 chain once per operation,
+resolves citations against the verified original and renders restricted
+canonical JSON and investigator Markdown. The new `report` command
+publishes the selected format set atomically or validates an existing
+case-local report byte for byte. Findings, evaluation outcomes, coverage
+gaps and factored candidate groups retain their admitted meanings.
+[Report contract and qualification](docs/M13_Investigation_Reporting.md)
+
+The review baseline is clean `main` at `0b097ad` with all 973 baseline
+test IDs retained. The working tree adds six report regressions covering
+controlled benign and seeded cases, hostile presentation and unavailable
+coverage, atomic failure and retry, and the two approved dense workloads.
+
+The fixed mixed synthetic case preserved the historical normalized,
+investigation, correlation and detection bytes and produced identical
+JSON and Markdown on source and wheel. Independent canonical encoding,
+historical fixture checksums, synthetic replay, analysis validation and
+audit-hook execution denial passed. The installed ordinary-user Kali
+ext4 workflow generated and validated both formats with 22 scoped
+negatives, 139 withheld evaluations, five complete and two partial
+scopes, and zero findings. Original and existing derived inputs were
+unchanged. The controlled fixture reports were inspected, including both
+sides of the seeded contradictions and the benign evidence-quality lead.
+
+| Qualification | Observed result |
+| --- | --- |
+| Full CPython 3.14.10 source | 979 passed in 908.98 seconds with zero skips on the serialized rerun. The initial concurrent run hit two upstream cooperative deadlines and passed the other 977 cases. |
+| Full isolated CPython 3.11.15 wheel | 979 passed in 870.80 seconds with zero skips. Imports came from the installed wheel outside the checkout with source imports disabled. |
+| Static and package checks | Ruff lint, formatting and security rules, strict mypy on 47 modules, 11 installed schemas, eight frozen checksums, the offline lock and reinstall, and 62 source/wheel/installed package-member comparisons passed. |
+| Matching report workload | 327,680 logical alternatives in 128 groups and zero pair expansions. Source/wheel generation took 23.75/20.99 seconds including replay. The reporting stage used approximately 2.24 million work units, 34,907 records and 131,865 references. |
+
+M14 remains the next qualification gate after maintainer review. It
+covers stalled-I/O and deadline behavior, additional storage failure
+modes and the named distribution matrix. M12 requires a separately
+qualified local findings-only adapter. M16 requires independently
+qualified offline presentation and content-handling controls for HTML
+and PDF. Both consume validated Report 1.0 semantics.

@@ -2,6 +2,7 @@
 
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from . import storage, synthetic
@@ -100,7 +101,6 @@ def publish(
     case: int, result: Replay, filename: str, data: bytes, budget: Budget
 ) -> Replay:
     """Publish one installed derived document into a fresh private analysis directory."""
-    aid = result.analysis_id
     prefix = {
         "analysis.json": "analysis",
         "normalized.json": "normalized",
@@ -108,9 +108,27 @@ def publish(
         "correlation.json": "correlation",
         "detection.json": "detection",
     }.get(filename)
+    if prefix is None:
+        raise Rejected("publication.destination")
+    return _publish(case, result, prefix, {filename: data}, budget)
+
+
+def publish_report(
+    case: int, result: Replay, files: Mapping[str, bytes], budget: Budget
+) -> Replay:
     require(
-        prefix is not None
-        and re.fullmatch(f"{prefix}-[a-f0-9]{{32}}", aid) is not None,
+        bool(files) and files.keys() <= {"report.json", "report.md"},
+        "publication.destination",
+    )
+    return _publish(case, result, "report", files, budget)
+
+
+def _publish(
+    case: int, result: Replay, prefix: str, files: Mapping[str, bytes], budget: Budget
+) -> Replay:
+    aid = result.analysis_id
+    require(
+        re.fullmatch(f"{prefix}-[a-f0-9]{{32}}", aid) is not None,
         "publication.destination",
     )
     budget.tick()
@@ -126,7 +144,8 @@ def publish(
             # Keep staging creation and its parent sync inside the cleanup boundary.
             os.fsync(analyses)
             with storage.folder(analyses, temp) as candidate:
-                storage.store_file(candidate, filename, data, budget)
+                for filename, data in files.items():
+                    storage.store_file(candidate, filename, data, budget)
                 os.fsync(candidate)
                 budget.tick()
                 identity = os.fstat(candidate)
@@ -169,14 +188,15 @@ def publish(
                     "publication.visible_sync_unconfirmed",
                     replace(result, disposition="visible_sync_unconfirmed"),
                 ) from None
-            # This invocation exclusively created one directory and at most one file.
+            # This invocation exclusively created one directory and its allowlisted files.
             if created:
                 try:
                     with storage.folder(analyses, temp) as candidate:
-                        try:
-                            os.unlink(filename, dir_fd=candidate)
-                        except FileNotFoundError:
-                            pass
+                        for filename in files:
+                            try:
+                                os.unlink(filename, dir_fd=candidate)
+                            except FileNotFoundError:
+                                pass
                     os.rmdir(temp, dir_fd=analyses)
                 except OSError:
                     pass

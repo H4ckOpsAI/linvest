@@ -26,6 +26,7 @@ Schema = Literal[
     "investigation",
     "correlation",
     "detection",
+    "report",
 ]
 
 
@@ -359,6 +360,12 @@ def validator(
             previous = load(name)
             registry = registry.with_resource(
                 previous["$id"], Resource.from_contents(previous)
+            )
+    if kind == "report":
+        for name in ("manifest", "detection", "correlation"):
+            upstream = load(name)
+            registry = registry.with_resource(
+                upstream["$id"], Resource.from_contents(upstream)
             )
     checker = FormatChecker(formats=[])
 

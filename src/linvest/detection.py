@@ -771,7 +771,7 @@ def _evaluate(
     cor: Document,
     policy: DetectionPolicy,
     budget: Budget,
-) -> Detection:
+) -> tuple[Detection, Document]:
     registry = {
         "id": REGISTRY,
         "rules": installed_registry(),
@@ -829,7 +829,7 @@ def _evaluate(
     wire = deterministic_bytes(document)
     require(len(wire) <= budget.limits.metadata_bytes, "limit.metadata")
     budget.tick(1 + len(wire) // 4096)
-    return Detection(document["analysis_id"], summary, product, wire)
+    return Detection(document["analysis_id"], summary, product, wire), payload
 
 
 def _run(
@@ -839,7 +839,7 @@ def _run(
     policy: DetectionPolicy,
     expected: str | None,
     supplied: str | None,
-) -> tuple[Detection, Budget]:
+) -> tuple[Detection, Budget, Document, Document]:
     require(type(policy) is DetectionPolicy, "config.limit_value")
     index, identity_id, upstream_budget = correlation._prepare(
         case,
@@ -854,10 +854,10 @@ def _run(
     )
     budget = Budget(policy.processing)
     wire = _read(case, supplied, "detection", budget) if supplied is not None else None
-    result = _evaluate(product, cor, policy, budget)
+    result, payload = _evaluate(product, cor, policy, budget)
     require(wire is None or result.wire == wire, "detection.product_mismatch")
     budget.tick(1 + (len(wire) // 4096 if wire is not None else 0))
-    return result, budget
+    return result, budget, payload, cor
 
 
 def detect(
@@ -869,7 +869,7 @@ def detect(
     policy: DetectionPolicy = DetectionPolicy(),
 ) -> tuple[Replay, Detection]:
     """Publish the restricted detection document from an exact normalized 1.3 replay."""
-    result, budget = _run(
+    result, budget, _, _ = _run(
         case, bundle, normalized, policy, expected_manifest_sha256, None
     )
     index = result.upstream.index
@@ -892,7 +892,7 @@ def validate_detection(
     policy: DetectionPolicy = DetectionPolicy(),
 ) -> Detection:
     """Reconstruct the full product and compare opaque, bounded supplied bytes."""
-    result, _ = _run(
+    result, _, _, _ = _run(
         case, bundle, normalized, policy, expected_manifest_sha256, detection
     )
     return result

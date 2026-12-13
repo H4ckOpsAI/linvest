@@ -246,3 +246,17 @@ The additive `detect` command publishes or validates one private detection
 product through the shared publisher. D01–D11 and historical interfaces
 retain their meanings. M13 consumes validated findings for presentation.
 [M11-C detection contract](M11C_Deterministic_Detection_Findings.md)
+
+### M13 restricted investigation reporting under D01, D02, D04 and D06–D08
+
+The maintainer authorized M13 at `0b097ad`. Report 1.0 presents only
+exactly reconstructed Detection 1.0 results and their bound original,
+normalized, investigation and correlation evidence. A deterministic
+canonical model binds the installed policies, configuration and renderer
+versions. The additive `report` command generates or validates restricted
+JSON and Markdown. One atomic publication contains the requested file
+set. Both formats retain scoped claims and coverage, including withheld
+evaluations, positive sides of contradictions and complete factored
+candidate groups through the bound indexes. Historical input and
+detection semantics are unchanged.
+[Report contract and qualification](M13_Investigation_Reporting.md)
