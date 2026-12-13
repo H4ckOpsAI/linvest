@@ -98,7 +98,7 @@ def _product(index: Index, policy: Policy, budget: Budget) -> bytes:
         "format": "linvest.investigation",
         "version": "1.0",
         "sensitivity": "restricted",
-        "engine": "linvest.identity.1.0",
+        "engine": "linvest.identity.1.1",
         "policy": "exact-replay.1.0",
         "config": asdict(policy),
         "normalized_version": "1.3",
@@ -109,6 +109,11 @@ def _product(index: Index, policy: Policy, budget: Budget) -> bytes:
         "host_id": snapshot.host_id,
         "boot_sources": list(index.boot_sources),
         "pid_view_sources": list(index.pid_view_sources),
+        "pid_view": {
+            "resolution": index.pid_view.resolution,
+            "reasons": list(index.pid_view.reasons),
+            "process_worker_binding": index.pid_view.process_worker_binding,
+        },
         "capture_state": index.capture_state,
         "scope_count": len(index.scopes),
         "eligibility": "not_assessed",
@@ -165,6 +170,8 @@ def _product(index: Index, policy: Policy, budget: Budget) -> bytes:
                 "samples": dict(process.samples),
                 "resolution": process.resolution,
                 "reasons": list(process.reasons),
+                "network_namespace": process.network_namespace,
+                "executable": process.executable,
             },
         )
     document: Document = {"payload": payload, "analysis_id": "0" * 64}

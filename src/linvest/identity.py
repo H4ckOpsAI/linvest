@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Literal
@@ -14,6 +14,19 @@ from .normal_network import FD_MAX, FD_SELECTOR
 from .normal_sources import Extent, SourceRecord
 from .original import Coverage
 from .reader import Snapshot
+
+Resolution = Literal["sampled", "unresolved", "conflicting"]
+SampleChange = Literal["compatible", "changed", "unresolved"]
+PID_HIERARCHIES = ("namespace_pids", "namespace_thread_group_ids")
+PID_VIEW_SOURCES = (
+    "worker.pid",
+    "worker.status",
+    "worker.ns.pid",
+    "proc.pid1.ns.pid",
+    "proc.self",
+    "proc.mountinfo",
+    "proc.flags",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,8 +147,18 @@ class Process:
     directory_pid: int
     enumeration: int
     samples: Mapping[str, int]
-    resolution: Literal["sampled", "unresolved", "conflicting"]
+    resolution: Resolution
     reasons: tuple[str, ...]
+    network_namespace: SampleChange
+    executable: SampleChange
+
+
+@dataclass(frozen=True, slots=True)
+class PidView:
+    resolution: Resolution
+    reasons: tuple[str, ...]
+    # Host and process workers open their own procfs roots independently.
+    process_worker_binding: Literal["unobserved"] = "unobserved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +173,7 @@ class Index:
     processes: tuple[Process, ...]
     boot_sources: tuple[int, ...]
     pid_view_sources: tuple[int, ...]
+    pid_view: PidView
 
     def scope_for(self, source_index: int) -> Scope:
         if source_index < 0:
@@ -227,6 +251,105 @@ def _observation(row: Document, budget: Budget) -> Observation:
     return replace(obs, clock=clock) if clock else obs
 
 
+def _single(
+    sources: list[Source],
+    observations: tuple[Observation, ...],
+    source: int,
+) -> Observation | None:
+    rows = sources[source].observations
+    return observations[rows[0]] if len(rows) == 1 else None
+
+
+def _pid_hierarchies(
+    get: Callable[[str], Value],
+    outer: int | None,
+    inner: int | None,
+    missing: list[str],
+    conflicts: list[str],
+) -> None:
+    paths = []
+    for key in PID_HIERARCHIES:
+        path = get(key)
+        if not isinstance(path, tuple) or not path:
+            missing.append(key + "_unresolved")
+            continue
+        paths.append(path)
+        if (outer is not None and path[0] != outer) or (
+            inner is not None and path[-1] != inner
+        ):
+            conflicts.append(key + "_conflict")
+    if len(paths) == 2 and paths[0] != paths[1]:
+        conflicts.append("pid_hierarchies_conflict")
+
+
+def _pid_view(
+    positions: list[int], sources: list[Source], observations: tuple[Observation, ...]
+) -> PidView:
+    if not positions:
+        return PidView("unresolved", ("pid_view_unobserved",))
+    by_name = {sources[i].record.name: i for i in positions}
+    missing: list[str] = []
+    conflicts: list[str] = []
+
+    def sample(name: str) -> Observation | None:
+        i = by_name.get(name)
+        if i is None or sources[i].record.reason:
+            return None
+        return _single(sources, observations, i)
+
+    def number(name: str, field: str) -> int | None:
+        row = sample(name)
+        value = row.component(field).value if row else None
+        if isinstance(value, int):
+            return value
+        missing.append(name + "_unresolved")
+        return None
+
+    outer = number("proc.self", "pid")
+    inner = number("worker.pid", "pid")
+    number("worker.ns.pid", "namespace_id")
+    number("proc.pid1.ns.pid", "namespace_id")
+    flags = sample("proc.flags")
+    if flags is None or flags.scalar("flags") is None:
+        missing.append("proc.flags_unresolved")
+    mount_index = by_name.get("proc.mountinfo")
+    mount = sample("proc.mountinfo")
+    if mount_index is not None and len(sources[mount_index].observations) > 1:
+        missing.append("proc.mountinfo_ambiguous")
+    elif (
+        mount_index is None
+        or sources[mount_index].status != "parsed"
+        or mount is None
+        or mount.scalar("filesystem") != "proc"
+    ):
+        missing.append("proc.mountinfo_unresolved")
+    status = sample("worker.status")
+    if status is None:
+        missing.append("worker.status_unresolved")
+    else:
+
+        def get(key: str) -> Value:
+            return status.component(key).value
+
+        for key in ("pid", "thread_group_id"):
+            value = get(key)
+            if value is None:
+                missing.append("worker.status." + key + "_unresolved")
+            elif outer is not None and value != outer:
+                conflicts.append("worker.status." + key + "_conflict")
+        pid = get("pid")
+        tgid = get("thread_group_id")
+        if isinstance(pid, int) and isinstance(tgid, int) and pid != tgid:
+            conflicts.append("worker.status.leader_conflict")
+        if outer is None and isinstance(pid, int):
+            outer = pid
+        _pid_hierarchies(get, outer, inner, missing, conflicts)
+    return PidView(
+        "conflicting" if conflicts else "unresolved" if missing else "sampled",
+        tuple(conflicts + missing),
+    )
+
+
 def _process(
     artifact: str,
     pid: int,
@@ -235,13 +358,15 @@ def _process(
     sources: list[Source],
     observations: tuple[Observation, ...],
     boot_known: bool,
+    pid_view: PidView,
 ) -> Process:
     def get(selector: str, key: str) -> Value:
-        if selector in samples:
-            rows = sources[samples[selector]].observations
-            if len(rows) == 1:
-                return observations[rows[0]].component(key).value
-        return None
+        row = (
+            _single(sources, observations, samples[selector])
+            if selector in samples
+            else None
+        )
+        return row.component(key).value if row else None
 
     missing = []
     conflicts = []
@@ -263,39 +388,50 @@ def _process(
             missing.append(selector + "_pid_unresolved")
         elif value != pid:
             conflicts.append(selector + "_pid_conflict")
-    for key in ("namespace_pids", "namespace_thread_group_ids"):
-        path = get("status", key)
-        if not isinstance(path, tuple) or not path:
-            missing.append(key + "_unresolved")
-        elif path[0] != pid:
-            conflicts.append(key + "_conflict")
+    _pid_hierarchies(lambda key: get("status", key), pid, None, missing, conflicts)
     group = get("status", "thread_group_id")
     if group is None:
         missing.append("thread_group_unresolved")
     elif group != pid:
         conflicts.append("thread_group_conflict")
-    for left, right, key, reason in (
-        ("stat.before", "stat.after", "start_ticks", "start_ticks"),
-        ("ns.net", "net.after", "namespace_id", "net_namespace"),
-        ("exe", "exe.after", "target", "executable"),
+    before = get("stat.before", "start_ticks")
+    after = get("stat.after", "start_ticks")
+    if before is None or after is None:
+        missing.append("start_ticks_unresolved")
+    elif before != after:
+        conflicts.append("start_ticks_changed")
+    if any(
+        sources[samples[selector]].record.reason == "source_changed"
+        for selector in ("directory", "stat.before", "stat.after", "status", "ns.pid")
+        if selector in samples
     ):
-        before, after = get(left, key), get(right, key)
-        if before is None or after is None:
-            missing.append(reason + "_unresolved")
-        elif key == "target":
-            # The same Unicode string may represent different original byte strings.
-            first, last = (
-                observations[sources[samples[s]].observations[0]] for s in (left, right)
-            )
-            if (
-                before != after
-                or first.component(key).encoding != last.component(key).encoding
-            ):
-                conflicts.append(reason + "_changed")
-        elif before != after:
-            conflicts.append(reason + "_changed")
-    if any(sources[i].record.reason == "source_changed" for i in samples.values()):
         missing.append("source_changed")
+    if "status" in samples and sources[samples["status"]].record.reason not in (
+        "",
+        "source_changed",
+    ):
+        missing.append("status_restricted")
+    if pid_view.resolution == "conflicting":
+        conflicts.append("pid_view_conflicting")
+    elif pid_view.resolution == "unresolved":
+        missing.append("pid_view_unresolved")
+
+    def compare(left: str, right: str, key: str) -> SampleChange:
+        def component(selector: str) -> Component | None:
+            i = samples.get(selector)
+            if i is None or sources[i].record.reason:
+                return None
+            row = _single(sources, observations, i)
+            return row.component(key) if row else None
+
+        a, b = component(left), component(right)
+        if a is None or b is None or a.value is None or b.value is None:
+            return "unresolved"
+        # Encoding distinguishes byte strings with the same decoded display.
+        if (a.value, a.encoding) != (b.value, b.encoding):
+            return "changed"
+        return "compatible"
+
     return Process(
         sources[enumeration].capture,
         artifact,
@@ -304,6 +440,8 @@ def _process(
         MappingProxyType(samples),
         "conflicting" if conflicts else "unresolved" if missing else "sampled",
         tuple(conflicts + missing),
+        compare("ns.net", "net.after", "namespace_id"),
+        compare("exe", "exe.after", "target"),
     )
 
 
@@ -317,7 +455,8 @@ def _index(
     capture = Capture(snapshot.manifest_sha256, snapshot.capture_id, snapshot.host_id)
     budget.tick(len(snapshot.coverage))
     budget.rows(
-        len(snapshot.coverage)
+        1  # Shared PID-view assessment.
+        + len(snapshot.coverage)
         + len(views)
         + len(data["observations"])
         + len(data["diagnostics"])
@@ -370,15 +509,7 @@ def _index(
         if scope == "context":
             if record.name == "boot.id":
                 boots.append(i)
-            if record.name in (
-                "worker.pid",
-                "worker.status",
-                "worker.ns.pid",
-                "proc.pid1.ns.pid",
-                "proc.self",
-                "proc.mountinfo",
-                "proc.flags",
-            ):
+            if record.name in PID_VIEW_SOURCES:
                 pid_views.append(i)
         elif scope == "visible":
             if record.name == "pid.entries":
@@ -426,6 +557,8 @@ def _index(
             )
         )
     budget.refs(len(boots) + len(pid_views))
+    budget.tick(1 + len(pid_views))
+    pid_view = _pid_view(pid_views, sources, observations)
     boot_known = (
         len(boots) == 1
         and len(by_source[boots[0]]) == 1
@@ -434,11 +567,18 @@ def _index(
     processes = []
     for (aid, pid), samples in groups.items():
         budget.tick(1 + len(samples))
-        budget.refs(1 + len(samples))
+        budget.refs(2 + len(samples))  # Artifact identity and enumeration.
         budget.rows(1)
         processes.append(
             _process(
-                aid, pid, enumerations[aid], samples, sources, observations, boot_known
+                aid,
+                pid,
+                enumerations[aid],
+                samples,
+                sources,
+                observations,
+                boot_known,
+                pid_view,
             )
         )
     return Index(
@@ -452,4 +592,5 @@ def _index(
         tuple(processes),
         tuple(boots),
         tuple(pid_views),
+        pid_view,
     )

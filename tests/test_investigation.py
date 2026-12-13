@@ -10,7 +10,7 @@ import time
 from dataclasses import replace
 
 import pytest
-from test_normal_linux import process_samples, status_bytes
+from test_normal_linux import host_samples, process_samples, status_bytes
 from test_normal_network import (
     HEADERS,
     UNIX_ROW,
@@ -51,6 +51,15 @@ def product(workspace, handle):
     return workspace / "analyses" / handle / (handle.split("-")[0] + ".json")
 
 
+def consistent_host():
+    host = host_samples()
+    # Local getpid is 7 and procfs numbers this nested worker as 42.
+    return host | {
+        "worker.status": status_bytes(42),
+        "proc.mountinfo": host["proc.mountinfo"].splitlines(keepends=True)[0],
+    }
+
+
 def inputs(case, monkeypatch, system=None):
     procs = {
         42: process_links(
@@ -77,6 +86,7 @@ def inputs(case, monkeypatch, system=None):
         tables(unix=(b"net:[421]", HEADERS["unix"] + (UNIX_ROW + b"\n") * 2)),
         procs,
         system=system,
+        host=consistent_host(),
         omit=("udp6",),
     )
     return pub, normalize.normalize(case, pub.bundle_id, version="1.3").analysis_id
@@ -120,10 +130,9 @@ def test_samples(workspace, monkeypatch, golden_system):  # noqa: F811
     assert procs[42].resolution == "conflicting"
     assert procs[42].reasons == (
         "start_ticks_changed",
-        "net_namespace_changed",
-        "executable_changed",
         "source_changed",
     )
+    assert procs[42].network_namespace == procs[42].executable == "changed"
     assert procs[43].resolution == "sampled"
     assert [procs[i].resolution for i in (44, 45, 46, 47)] == [
         "unresolved",
@@ -243,11 +252,18 @@ def test_dense(workspace, tmp_path, monkeypatch):
         result = investigate(case, pub.bundle_id, normal.analysis_id)
         total = time.perf_counter() - start
         wire = product(workspace, result.analysis_id).read_bytes()
+        produced = metrics.copy()
+        start = time.perf_counter()
+        index = validate_investigation(
+            case, pub.bundle_id, normal.analysis_id, result.analysis_id
+        )
+        validated = time.perf_counter() - start
         print(
             json.dumps(
                 {
                     "normal_seconds": elapsed,
                     "investigation_seconds": total,
+                    "validation_seconds": validated,
                     "normal_bytes": product(workspace, normal.analysis_id)
                     .stat()
                     .st_size,
@@ -255,12 +271,17 @@ def test_dense(workspace, tmp_path, monkeypatch):
                     "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                     "budgets": {
                         k: [v.limits.work - v.remaining, v.records, v.references]
+                        for k, v in produced.items()
+                    },
+                    "validation_budgets": {
+                        k: [v.limits.work - v.remaining, v.records, v.references]
                         for k, v in metrics.items()
                     },
                 }
             )
         )
         assert len(json.loads(wire)["payload"]["processes"]) == 32
+        assert len(index.processes) == 32
 
 
 def test_normalized_rehash_is_insufficient(workspace, monkeypatch, golden_system):  # noqa: F811
@@ -382,6 +403,7 @@ def test_revalidate_each_product(workspace, monkeypatch):
         raw = path.read_bytes()
         for damage in (
             "version",
+            "engine",
             "digest",
             "manifest",
             "identity",
@@ -393,6 +415,7 @@ def test_revalidate_each_product(workspace, monkeypatch):
             "process",
             "relationship",
             "clock",
+            "pid_view",
             "evidence",
             "findings",
         ):
@@ -402,6 +425,8 @@ def test_revalidate_each_product(workspace, monkeypatch):
             process = payload["processes"][0]
             if damage == "version":
                 payload["version"] = "1.1"
+            elif damage == "engine":
+                payload["engine"] = "linvest.identity.1.0"
             elif damage == "digest":
                 payload["normalized_sha256"] = "0" * 64
             elif damage == "manifest":
@@ -427,6 +452,8 @@ def test_revalidate_each_product(workspace, monkeypatch):
                 payload["relationships"] = [{"status": "definitive"}]
             elif damage == "clock":
                 obs[0]["clock"] = "declared_offset"
+            elif damage == "pid_view":
+                payload["pid_view"]["process_worker_binding"] = "matched"
             elif damage == "evidence":
                 payload["sources"][0]["frame"]["length"] -= 1
             else:
@@ -538,3 +565,115 @@ def test_publication_interruption_and_retry(workspace, monkeypatch):
             == product(workspace, failure.value.result.analysis_id).read_bytes()
         )
         assert product(workspace, handle).read_bytes() == baseline
+
+
+@pytest.mark.parametrize(
+    "updates,state,reason",
+    [
+        ({}, "sampled", None),
+        (
+            {"proc.self": (b"", "permission_denied")},
+            "unresolved",
+            "proc.self_unresolved",
+        ),
+        (
+            {"proc.pid1.ns.pid": (b"", "source_absent")},
+            "unresolved",
+            "proc.pid1.ns.pid_unresolved",
+        ),
+        (
+            {"worker.ns.pid": (b"", "permission_denied")},
+            "unresolved",
+            "worker.ns.pid_unresolved",
+        ),
+        (
+            {"proc.flags": (b"", "unsupported_source")},
+            "unresolved",
+            "proc.flags_unresolved",
+        ),
+        (
+            {"proc.mountinfo": host_samples()["proc.mountinfo"]},
+            "unresolved",
+            "proc.mountinfo_ambiguous",
+        ),
+        (
+            {"worker.status": (status_bytes(42), "read_error")},
+            "unresolved",
+            "worker.status_unresolved",
+        ),
+        (
+            {
+                "worker.status": status_bytes(42).replace(
+                    b"NSpid:\t42\t7", b"NSpid:\t42\t8"
+                )
+            },
+            "conflicting",
+            "namespace_pids_conflict",
+        ),
+        ({"proc.self": b"999"}, "conflicting", "worker.status.pid_conflict"),
+        ({"worker.pid": b"6"}, "conflicting", "namespace_thread_group_ids_conflict"),
+        (None, "unresolved", "pid_view_unobserved"),
+    ],
+)
+def test_host_pid_view(workspace, monkeypatch, updates, state, reason):
+    target = process_samples(43, changed=False) | {"ns.pid": b"pid:[900]"}
+    with opened(workspace) as case:
+        pub = capture(
+            case,
+            monkeypatch,
+            tables(),
+            {43: target},
+            host=consistent_host() | (updates or {}),
+            omit=("context",) if updates is None else (),
+        )
+        norm = normalize.normalize(case, pub.bundle_id, version="1.3")
+        args = case, pub.bundle_id, norm.analysis_id
+        result = investigate(*args)
+        index = validate_investigation(*args, result.analysis_id)
+    (proc,) = index.processes
+    assert index.pid_view.resolution == state
+    assert index.pid_view.process_worker_binding == "unobserved"
+    if reason is not None:
+        assert reason in index.pid_view.reasons
+        assert "pid_view_" + state in proc.reasons
+    else:
+        assert not index.pid_view.reasons and not proc.reasons
+    assert proc.resolution == state
+    assert (
+        index.samples(proc.samples["ns.pid"])[0].component("namespace_id").value == 900
+    )
+    assert len(index.pid_view_sources) == (0 if updates is None else 7)
+    assert proc.executable == proc.network_namespace == "compatible"
+    for selector in ("stat.before", "stat.after"):
+        assert index.samples(proc.samples[selector])[0].component("start_ticks").value
+    # Positive host samples remain scoped to their own artifact.
+    assert all(
+        index.sources[i].frame.artifact_id != proc.artifact_id
+        for i in index.pid_view_sources
+    )
+
+
+def test_context_change_and_target_hierarchy(workspace, monkeypatch):
+    procs = {
+        42: process_samples(42, changed=False)
+        | {"net.after": b"net:[701]", "exe.after": b"/other"},
+        43: process_samples(43, changed=False)
+        | {
+            "net.after": (b"", "source_changed"),
+            "exe.after": (b"", "permission_denied"),
+        },
+        44: process_samples(44, changed=False)
+        | {"status": status_bytes(44).replace(b"NStgid:\t44\t7", b"NStgid:\t44\t8")},
+    }
+    with opened(workspace) as case:
+        pub = capture(case, monkeypatch, tables(), procs, host=consistent_host())
+        norm = normalize.normalize(case, pub.bundle_id, version="1.3")
+        args = case, pub.bundle_id, norm.analysis_id
+        result = investigate(*args)
+        index = validate_investigation(*args, result.analysis_id)
+    a, b, c = index.processes
+    assert (a.directory_pid, b.directory_pid, c.directory_pid) == (42, 43, 44)
+    assert a.resolution == b.resolution == "sampled"
+    assert a.network_namespace == a.executable == "changed"
+    assert b.network_namespace == b.executable == "unresolved"
+    assert c.resolution == "conflicting" and c.reasons == ("pid_hierarchies_conflict",)

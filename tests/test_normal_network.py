@@ -79,6 +79,7 @@ def capture(
     processes=None,
     *,
     system=None,
+    host=None,
     omit=(),
     stage=STAGE,
 ):
@@ -88,7 +89,7 @@ def capture(
         "supervise_stream",
         dispatcher(
             list(processes),
-            host_samples(),
+            host_samples() if host is None else host,
             processes,
             tables=network_tables,
             system=system,

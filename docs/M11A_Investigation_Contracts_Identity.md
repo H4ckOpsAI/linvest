@@ -32,12 +32,14 @@ product, supply its `normalized-<32 lowercase hex>` handle directly.
 from linvest.normalize import normalize
 from linvest.investigation import investigate, validate_investigation
 
-normal = normalize(case_fd, bundle_id, version="1.3",
-                   expected_manifest_sha256=trusted_digest)
+normal = normalize(
+    case_fd, bundle_id, version="1.3", expected_manifest_sha256=trusted_digest
+)
 args = (case_fd, bundle_id, normal.analysis_id)
 publication = investigate(*args, expected_manifest_sha256=trusted_digest)
-index = validate_investigation(*args, publication.analysis_id,
-                               expected_manifest_sha256=trusted_digest)
+index = validate_investigation(
+    *args, publication.analysis_id, expected_manifest_sha256=trusted_digest
+)
 ```
 
 `Replay.analysis_id` is the fresh directory handle for each publication.
@@ -123,8 +125,12 @@ remains separate.
 
 Every array position belongs to the exact manifest and normalized payload
 digests in this envelope. The installed identities are
-`linvest.identity.1.0` and `exact-replay.1.0`. The wire is an index into
-the admitted 1.3 document, so the pair must be retained together.
+`linvest.identity.1.1` and `exact-replay.1.0`. The R1 engine changes
+the process resolution semantics and adds required assessments to the
+investigation 1.0 schema. Regenerate review-baseline investigation
+products carrying engine 1.0 for R1 admission. The engine identity is
+part of the hashed payload and dispatch remains fixed. The wire is
+an index into the admitted 1.3 document, so retain the pair together.
 
 * Source position **i** means normalized source **i**. Its positive frame
   extent covers header, original name and payload, including a zero-byte
@@ -159,7 +165,7 @@ the admitted 1.3 document, so the pair must be retained together.
 | Subject | Scope, evidence and uncertainty |
 |---|---|
 | Host and PID view | Host token is capture-local. Boot sources and separate worker PID/status/namespace, PID 1, proc-self, mount and flag samples retain their subjects. A target PID namespace link describes that target. It cannot establish the collector's numbering namespace. |
-| Process | One group per artifact and selected directory PID within the capture. Enumeration and selector links identify the original samples, including failed directory opens. Require usable boot, selection, PID, status and namespace context and before/after samples for the conservative sampled state. Compare stat PID and start ticks, status PID, thread group and leading namespace IDs against directory context. Preserve executable spelling and encoding and both network samples. Different values produce explicit conflict reasons. Missing context produces unresolved reasons. Conflict takes precedence while retaining both sets. Even `sampled` describes compatible samples only. No atomic interval, continuity, PID reuse conclusion or across-capture identity follows. |
+| Process | One group per artifact and selected directory PID within the capture. Enumeration and selector links identify the samples, including failed directory opens. The identity result covers PID, local start-tick and context compatibility. Separate executable and network namespace comparisons describe the sampled values. See the resolution policy below. |
 | Network | Protocol and family or Unix kind, row ID, source interval and same-artifact table worker namespace source qualify every inode. Keep zero, repeated and shared values as observations. Target network samples remain separate from the worker. |
 | Descriptor | Directory group, FD selection, numbered frame, interval and disposition identify the sample. Keep socket-link inode, filtered non-socket, malformed and unavailable positions distinct. Withhold out-of-range numbers while retaining the frame spelling. Descriptor churn and inode reuse remain possible. No ownership inference. |
 | Accounts and groups | Each declaration retains its own observation ID, file source, name, GID and account UID where applicable. Invalid numeric fields retain reasons. No deduplication, NSS resolution or membership inference. |
@@ -169,6 +175,60 @@ the admitted 1.3 document, so the pair must be retained together.
 See the [process](M10B2_Host_Process_Namespace_Parsers.md),
 [network](M10B3_Network_Socket_Descriptor_Parsers.md) and
 [system](M10C_System_Authentication_Parsers.md) transport boundaries.
+
+### PID-view review and resolution policy
+
+On review baseline `579b100`, the public producer and validator returned
+`sampled` with empty reasons for a target whose samples agreed while
+`proc.self` was denied, the PID-1 namespace link was missing, or
+`proc.self` contradicted the leading worker status PID. Omitting the
+entire host context returned `unresolved` solely for the missing boot
+sample. R1 assesses the host view separately and propagates its missing
+or conflicting state to the process candidate.
+
+| Observation | What it supports |
+|---|---|
+| Worker PID | Host worker's local `getpid()` sample. Compare it with the trailing worker NStgid and, for the sampled group leader, NSpid. |
+| Proc self and worker status | The self link reports the host worker's procfs-numbered PID. The worker status comes from the previously pinned numeric directory. Compare its PID, TGID and leading hierarchy entries with proc self. Check that the leader's PID and TGID hierarchies agree throughout. Different local and procfs numbers can be compatible through the observed hierarchy. |
+| Worker PID namespace and PID-1 probe | The worker link describes that worker's PID namespace. The probe describes the namespace link from directory `1` in the host worker's procfs view. Require both samples for the host assessment and retain their distinct subjects. Their numeric equality or inequality supplies no mapping between workers or to the target. |
+| Mount context and flags | The host worker retains selected mountinfo lines for `/proc` and a flag sample from its pinned root. Require a single supported proc record and available flags for the host assessment. Multiple rows leave applicability ambiguous. Visibility restrictions such as `hidepid` remain coverage context even when the evidence is usable. |
+| Target namespace and directory group | The process collector opens its own procfs root, enumerates that view and reads each target through a pinned directory. The target's PID namespace link describes that target. Its status PID, TGID and leading hierarchy entries, and both stat PIDs, must agree with the selected directory for a compatible local candidate. Keep all levels of both target hierarchies. |
+
+Linux procfs numbers entries from its mount's PID view, and status
+hierarchies run from that view toward inner namespaces.
+[pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html),
+[proc_pid_status(5)](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html)
+
+`pid_view.resolution` summarizes the host worker's sampled evidence.
+`sampled` requires usable inputs and consistency of the listed numeric
+checks. `unresolved` identifies missing, restricted or ambiguous inputs.
+`conflicting` identifies incompatible numeric claims and retains concurrent
+missing reasons. `pid_view_sources` links each assessment to the captured
+frames. `pid_view.process_worker_binding` is `unobserved` for every index.
+The installed acquisition has no process-worker procfs identity sample
+binding its view to the separately opened host-worker view.
+
+`process.resolution == "sampled"` means the candidate has a captured boot
+sample, verified directory selection, usable target PID namespace and
+identity fields, compatible PID and status hierarchy values, equal stat
+start ticks and a sampled host PID assessment. It is local to the selected
+artifact and directory. It supplies no continuity, atomicity, definitive
+namespace mapping or cross-artifact identity. A relevant missing or
+restricted target component or unresolved host context yields
+`unresolved`. Incompatible identity observations or host PID claims yield
+`conflicting` and take precedence over unresolved reasons. Local and
+host observations retain independent lineage.
+
+`process.network_namespace` and `process.executable` each report
+`compatible`, `changed` or `unresolved`, with supporting observations
+under the corresponding selectors in `samples`. Compare usable before
+and after values, including executable byte encoding. These outcomes can
+differ from identity resolution. For example, exec or network movement can
+produce different sampled values while stat PID and ticks agree. A changed
+or unresolved value can withhold a dependency on that context. A changed
+start tick belongs to the identity comparison. Even that change establishes
+incompatible samples, with reuse or collection races among the possible
+explanations.
 
 ## Bounded processing
 
@@ -194,10 +254,33 @@ seconds per operation at defaults. Time is checked around bounded units,
 including schema traversal, serialization and synchronous I/O. Long calls
 can overrun a deadline before cancellation is observed.
 
-Charge scopes, sources, observations, diagnostics and process groups.
-Count field and record references, frame and metadata links, source
-positions, scope links and process selectors. Index by attempt/scope,
-artifact, metadata offset and source position. All joins here are
+The investigation root counts the materialized index once. Charge the
+shared PID-view assessment, scopes, sources, observations, diagnostics
+and process groups. Count field and record extents, source payload, frame
+and metadata references, both directions of source to observation links,
+scope, parent and worker context links, boot and PID-view references, and
+the artifact, enumeration and selector references on each process group.
+Registry labels and reason strings are bounded as JSON values. The output
+projects a subset of these indexed records and references. Serialization
+does not add a second copy to those counters.
+
+Original verification takes the smaller of each selected normalization
+limit and the corresponding original limit. At defaults the original
+child has 1 MiB metadata, 8 MiB per artifact, 32 MiB physical bytes,
+64 MiB logical bytes, 65,536 nodes, 2,048 records, 8,192 references
+and 131,072 work units. Its deadline is the normalization root's same
+ten-second deadline. Its work reduces the normalization root's remaining
+balance before regeneration.
+Normalization document counters are phase-local across decoding,
+construction and validation. The opaque normalized read uses the
+selected normalized metadata limit, charges investigation work and
+inherits the investigation deadline. During validation the supplied
+investigation read uses the investigation metadata ceiling and root
+directly. Canonical tree validation uses its own document counters under
+that root, and serialization and publication continue under the same
+root. Exhaustion returns an error without an internal retry.
+
+Index by attempt/scope, artifact, metadata offset and source position. All joins here are
 transport lookups. PID selection has a maximum of 32 entries. There is
 no all-pairs inode, account or process scan. Charge the canonical node walk,
 reserve schema work and check row encoding size incrementally and final
@@ -205,7 +288,7 @@ envelope size before publication. The private snapshot, regenerated tree,
 bounded wire buffers and index can coexist. The work bound is deterministic
 for a fixed successful input. RSS and elapsed time are measurements.
 
-### Qualification vectors
+### M11-A qualification vectors on engine 1.0
 
 The [public regressions](../tests/test_investigation.py) include independent
 canonical encoding and observation-ID construction, incompatible PID,
@@ -237,7 +320,14 @@ and `linux.stat_sample` 1.0. Expect conflicting state with reasons
 `start_ticks_changed`, `net_namespace_changed`, `executable_changed`
 and `source_changed`, in that order.
 
-### Measured workloads
+For that same input under engine 1.1, the investigation payload digest is
+`4200adc1f99fd434afab49d257d3ed8d3b1c7e19b2d57a7da4308520fb647154`.
+Process reasons are `start_ticks_changed`, `pid_view_conflicting`
+and `source_changed`. The executable and network namespace comparisons
+both report `changed`. The manifest and normalized payload bindings
+and stat observation IDs match the table above.
+
+### M11-A measured workloads on engine 1.0
 
 Kali 2026.4, x86-64 Linux 7.2.15+kali-amd64, private ext4 cases, installed
 locked dependencies. The new dense case uses 32 process directories,
@@ -277,6 +367,66 @@ verification, historical analysis validation and reference replay.
 Process supervision tests elsewhere in the suite still launch their
 controlled workers.
 
+### M11-A-R1 qualification
+
+The public producer and validator were exercised against the 913 review
+baseline cases plus 23 cases. Eleven host-view vectors and one target
+context vector cover denied, absent, partial, ambiguous, contradictory
+and compatible evidence. The nested positive case uses distinct procfs
+and local worker numbers and a separate target namespace. The mutation
+tests reject an old engine label and a fabricated process-worker binding
+even when the investigation digest is recomputed.
+
+Resource tests independently count index rows and references from the
+admitted fixture. Both operations are exercised at inclusive limits,
+with oversized opaque inputs and with forced exhaustion of the shared
+work or deadline. Validation rejects one below each exact index count. The short-write test exercises
+publication with only 32 bytes written before exhaustion, checks cleanup,
+retries in a new invocation and rejects a separately truncated product.
+The matching file probes also covered changes during read, path replacement,
+hard links, descriptor cleanup and the post-sync deadline disposition.
+
+The matched mixed-capture probe reproduced normalized 1.0–1.3 bytes
+against `e992fb6` while audit hooks denied network and process execution.
+Historical synthetic verification, replay and supplied analysis validation
+passed. Source and wheel produced identical R1 investigation bytes and
+preserved input contents, inode identities, modes and time stamps. An
+independent extent comparison resolved 307 references across 10 artifacts.
+Sorted jq canonical encoding and independently calculated payload digests
+matched the published bytes.
+
+On Kali 2026.4 x86-64 and private ext4, CPython 3.14.10 source passed
+936 tests in 479.98 s and the isolated CPython 3.11.15 wheel passed
+936 in 484.24 s with source imports disabled. Both had zero skips.
+The suites ran sequentially. Static and packaging checks passed with
+eight installed schemas, eight frozen fixture checksums and 47 matching
+source, wheel and installed package files. See the project status for
+the wheel digest and qualification record.
+
+The dense R1 workload used the same shape as the earlier B2/B3/C case,
+with 32 process directories, 512 descriptor links and 800 socket rows.
+Both operations include original verification and normalized regeneration.
+Times below are from sequential full suites on private ext4. The two
+runs each generated a fresh original, so wire sizes and a few work units
+vary with the input.
+
+| Runtime | Normalized bytes | Investigation bytes | Normalization | Publish index | Validate index |
+|---|---:|---:|---:|---:|---:|
+| CPython 3.14.10 source | 3,502,176 | 799,401 | 7.428 s | 8.163 s | 8.213 s |
+| CPython 3.11.15 wheel | 3,500,704 | 797,926 | 7.712 s | 8.687 s | 8.798 s |
+
+Source replay used 710,923 work units per operation. The investigation
+phase used 158,796 units for production and 158,808 for validation.
+Wheel replay used 710,922 units, followed by 158,794 for production and
+158,806 for validation. Each index used 4,079 records and 30,607
+references. Relative to the earlier workload counts, R1 charges one
+additional record and 32 artifact references. Validation charges for
+reading the existing product, while production charges for publication.
+A verified original can still exhaust a downstream ceiling. The separate
+historical dense normalization case took 7.287 s on source and 7.376 s
+on the wheel. M14 retains the dense normalization timing concern under
+contention.
+
 ## Downstream version boundaries
 
 Investigation 1.0 requires exactly empty relationship, contradiction,
@@ -293,7 +443,12 @@ and validate the following contracts before emitting a single record.
   the predicate. Keep ambiguous candidates distinct from asserted edges.
   Preserve reasons for withheld attribution. A contradiction must identify
   the claim, each incompatible observation and its separate references,
-  the applicable context and resulting uncertainty. No latest-value rule.
+  the applicable context and resulting uncertainty. Evaluate the R1 identity,
+  executable and network context results independently. Require separate
+  positive process-worker view binding where attribution depends on it.
+  Host-view compatibility and namespace number equality cannot satisfy
+  that dependency. Preserve the individual cited samples when a dependency
+  is absent, ambiguous or contradicted.
 * Evaluate each dependency against requested and observed scope, acquisition
   limits, artifact presence, parser support, source disposition, required
   fields, identity state, temporal applicability and contradictions.

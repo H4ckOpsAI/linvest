@@ -228,6 +228,12 @@
             "$ref": "urn:linvest:v1:common#/$defs/id"
           },
           "maxItems": 32
+        },
+        "network_namespace": {
+          "$ref": "#/$defs/sample_change"
+        },
+        "executable": {
+          "$ref": "#/$defs/sample_change"
         }
       },
       "required": [
@@ -236,7 +242,9 @@
         "enumeration",
         "samples",
         "resolution",
-        "reasons"
+        "reasons",
+        "network_namespace",
+        "executable"
       ],
       "additionalProperties": false
     },
@@ -253,7 +261,7 @@
           "const": "restricted"
         },
         "engine": {
-          "const": "linvest.identity.1.0"
+          "const": "linvest.identity.1.1"
         },
         "policy": {
           "const": "exact-replay.1.0"
@@ -504,6 +512,9 @@
         },
         "findings": {
           "const": []
+        },
+        "pid_view": {
+          "$ref": "#/$defs/pid_view"
         }
       },
       "required": [
@@ -530,7 +541,43 @@
         "relationships",
         "contradictions",
         "evaluations",
-        "findings"
+        "findings",
+        "pid_view"
+      ],
+      "additionalProperties": false
+    },
+    "sample_change": {
+      "enum": [
+        "compatible",
+        "changed",
+        "unresolved"
+      ]
+    },
+    "pid_view": {
+      "type": "object",
+      "properties": {
+        "resolution": {
+          "enum": [
+            "sampled",
+            "unresolved",
+            "conflicting"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:linvest:v1:common#/$defs/id"
+          },
+          "maxItems": 32
+        },
+        "process_worker_binding": {
+          "const": "unobserved"
+        }
+      },
+      "required": [
+        "resolution",
+        "reasons",
+        "process_worker_binding"
       ],
       "additionalProperties": false
     }
