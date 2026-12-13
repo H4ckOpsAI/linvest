@@ -106,6 +106,7 @@ def publish(
         "normalized.json": "normalized",
         "investigation.json": "investigation",
         "correlation.json": "correlation",
+        "detection.json": "detection",
     }.get(filename)
     require(
         prefix is not None
@@ -117,10 +118,13 @@ def publish(
     with storage.folder(case, "analyses") as analyses:
         temp = ".replay-" + storage.token()
         budget.tick()
-        storage.mkdir(analyses, temp)
         identity = None
-        visible = synced = False
+        created = visible = synced = False
         try:
+            os.mkdir(temp, 0o700, dir_fd=analyses)
+            created = True
+            # Keep staging creation and its parent sync inside the cleanup boundary.
+            os.fsync(analyses)
             with storage.folder(analyses, temp) as candidate:
                 storage.store_file(candidate, filename, data, budget)
                 os.fsync(candidate)
@@ -166,13 +170,14 @@ def publish(
                     replace(result, disposition="visible_sync_unconfirmed"),
                 ) from None
             # This invocation exclusively created one directory and at most one file.
-            try:
-                with storage.folder(analyses, temp) as candidate:
-                    try:
-                        os.unlink(filename, dir_fd=candidate)
-                    except FileNotFoundError:
-                        pass
-                os.rmdir(temp, dir_fd=analyses)
-            except OSError:
-                pass
+            if created:
+                try:
+                    with storage.folder(analyses, temp) as candidate:
+                        try:
+                            os.unlink(filename, dir_fd=candidate)
+                        except FileNotFoundError:
+                            pass
+                    os.rmdir(temp, dir_fd=analyses)
+                except OSError:
+                    pass
             raise

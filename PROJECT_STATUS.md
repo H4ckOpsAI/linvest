@@ -1,10 +1,10 @@
 # Linvest project status
 
-**Checkpoints 1 and 2 and M11-A-R1 are approved on main at
-`4fbadbf`.** The maintainer reviewed M11-B at `585f9f8` on
-`review/m11b-correlation-coverage` and authorized a focused correction to
-descriptor selection and restricted PID observation qualification.
-M11-B-R1 is implemented and locally qualified. Maintainer review is pending.
+**Checkpoints 1 and 2, M11-A and M11-B including their corrections are
+approved on main at `9c9c3c0`.** The maintainer authorized M11-C at that
+baseline. Detection 1.0 and its public workflow are implemented in the
+current working tree. Release qualification and maintainer review are
+tracked below.
 
 ## Recovery baseline and completed milestones
 
@@ -33,8 +33,8 @@ Estimates are focused engineer-days for one experienced contributor with access 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
 | 3 · M11-A admission and identities | 10 | Exact replay of live normalized 1.3, immutable capture-scoped indexes, coverage inputs, deterministic publication and adversarial validation. | Approved at `4fbadbf` |
-| 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | R1 locally qualified, pending review |
-| 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Pending authorization |
+| 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | Approved at `9c9c3c0` |
+| 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Implemented and locally qualified, pending review |
 | 3 · M13 investigation reports | 11-C | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
 | 3 · M14 qualification | Start at 05-B; gate after 13 | Golden replay, tamper and hostile-input suites, egress tests and named full VM matrix. Measure runtime, memory, disk use, coverage and baseline/seeded detection outcomes under a documented profile. | 5–8 |
 | 3 · M15 reproducible installation and MVP release | 13, 14 | License, README, build/install instructions, verified offline x86-64 artifact, checksums, vulnerability reporting and contribution workflow. Rebuild in clean environments and install on fresh VMs without target compilation. **Deterministic MVP gate.** | 3–6 |
@@ -51,7 +51,7 @@ Later scope includes external plugin trust, stronger worker confinement, custody
 |---|---|---|
 | Storage qualification beyond M07 | Storage maintainer · M14 | Local ext4 synthetic runs exercised no-replace rename, synchronization and process death. Qualify sustained fault conditions, real quota exhaustion, power interruption, device caches and target images separately. |
 | Broader worker containment qualification | Collector maintainer · M14 | M08 exercises unprivileged, trusted same-group workers. Stronger confinement and qualification across distributions require separate work. |
-| Rule grammar, time skew and identity joins | Detection maintainers · M11-B/C | Use curated deterministic rules and conservative joins. The M06 CLI fixes JSON configuration version 1 and stable exit codes. Any additional configuration format requires its own bounded grammar. |
+| Expanded rule grammar and temporal attribution | Detection maintainers · after M11-C | Detection 1.0 uses installed code and one bounded integer parameter. Wider temporal or authorization predicates require independently justified source, clock and identity bindings. |
 | License, reproducible build toolchain, qualification images and benchmark hardware | Release maintainer · M14–15 | Pin dated images and dependencies and publish build and measurement inputs. License selection blocks distribution. |
 | AI field policy and model choice, HTML/PDF renderer, custody and export design | Security and reporting maintainers · M12, M16 or before feature release | Test prompt injection, unsupported claims and disclosure boundaries. Select a local offline renderer and audit its resource-loading behavior. External signed custody and encrypted export remain unscheduled. |
 
@@ -928,9 +928,55 @@ collision rejected a valid input before publication. The
 [R1 workload measurements](docs/M11B_Relationships_Contradictions_Coverage.md#r1-dense-requalification)
 record the corrected size, work, timing and capacity on both runtimes.
 
+## M11-C deterministic detection and investigation CLI
+
+The [M11-C specification](docs/M11C_Deterministic_Detection_Findings.md)
+describes detection 1.0, thirteen versioned rules, evidence-backed outcomes
+and the public `detect` production and validation path. It uses one
+reconstruction per operation and retains historical product shapes and
+limits. Controlled seeded and benign fixtures exercise lexical,
+scope-sensitive and factored candidate predicates. The shared publisher
+cleans up a newly created stage if the parent sync fails before rename.
+
+### M11-C qualification
+
+The release qualification used Kali Rolling 2026.4 x86-64, Linux
+7.2.15+kali-amd64 and private ext4 cases. The CPython 3.14.10 source
+suite passed **971 in 753.15 seconds**. The sequential isolated
+CPython 3.11.15 installed-wheel suite passed **971 in 625.22 seconds**.
+Both had zero skips. Collection retained 963 baseline test IDs and
+added eight cases. Ruff lint, formatting and S rules, strict mypy,
+ten installed schemas, eight frozen checksums, offline lock, locked
+sync, dependency checks and offline wheel build and reinstall passed.
+The 58 package members and 21 applicable locked versions matched.
+The fixed synthetic comparison reproduced normalized 1.0–1.3,
+investigation 1.0 and correlation 1.0 byte for byte against `9c9c3c0`.
+Source and wheel produced identical detection envelopes. Independent
+canonical encoding, payload SHA-256 comparison, 4,551 correlation and
+2,643 detection reference resolutions, reference replay, analysis
+validation and original and derived immutability all passed.
+
+The seeded fixture matched all 13 rules. Its 18 matches comprised six
+medium, seven low and five informational findings. The benign fixture
+retained a low temporary-build indicator and one informational factored
+socket candidate. Both had zero high-severity findings. The dense
+matching case scheduled 1,368 evaluations and retained 327,680 logical
+pairs in 128 groups with zero expansions. The group-limit rejection
+left publication unchanged. The separate dense source run measured
+8,811,349 peak traced detection allocation bytes and 81,536 KiB peak
+process RSS. See the [capacity and release
+qualification](docs/M11C_Deterministic_Detection_Findings.md#capacity-qualification)
+for per-rule outcomes, time, work, reference and size measurements.
+
+The ordinary-user installed CLI verified, normalized, evaluated and
+validated a `linux-volatile` capture without sudo. Audit hooks denied
+network and process execution during offline processing. The five
+CLI commands exited 0. Detection recorded 20 scoped negative and 139
+withheld evaluations, with zero findings. Exact input contents and
+metadata were retained.
+
 ## Next actionable task
 
-Maintainer review of M11-B-R1. M11-C continues to require separate
-authorization and the prerequisite, identity, temporal applicability
-and evaluation contracts in the M11-B specification. M14 retains
-target-matrix, I/O and dense normalization timing qualification.
+Maintainer review of M11-C. M13 consumes the validated detection product
+for report presentation. M14 retains the
+target matrix, stalled-I/O, concurrency and dense normalization timing gates.

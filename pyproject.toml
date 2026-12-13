@@ -35,3 +35,5 @@ files = ["src"]
 "src/linvest/supervision.py" = ["S404", "S603"]
 # The journal worker launches one pinned root-owned executable with fixed arguments.
 "src/linvest/system_journal.py" = ["S404", "S603"]
+# The rule registry compares lexical path prefixes and never opens these paths.
+"src/linvest/detection_rules.py" = ["S108"]

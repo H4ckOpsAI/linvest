@@ -93,6 +93,13 @@ def _prepare(
 def _construct(
     index: Index, identity_id: str, policy: CorrelationPolicy, budget: Budget
 ) -> Correlation:
+    product, _ = _construct_products(index, identity_id, policy, budget)
+    return product
+
+
+def _construct_products(
+    index: Index, identity_id: str, policy: CorrelationPolicy, budget: Budget
+) -> tuple[Correlation, Document]:
     b = Builder(index, policy.relationships, budget)
     b.run()
     snapshot = index.snapshot
@@ -123,7 +130,7 @@ def _construct(
     wire = deterministic_bytes(doc)
     require(len(wire) <= budget.limits.metadata_bytes, "limit.metadata")
     budget.tick(1 + len(wire) // 4096)
-    return Correlation(doc["analysis_id"], index, wire)
+    return Correlation(doc["analysis_id"], index, wire), payload
 
 
 def correlate(

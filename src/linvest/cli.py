@@ -26,7 +26,10 @@ from . import (
 )
 from .cli_paths import read_selected, selected_parent
 from .config import LIMIT_NAMES, Config, load_config
-from .contract import DEFAULT_LIMITS, Rejected, require
+from .contract import DEFAULT_LIMITS, Normalization13Limits, Rejected, require
+from .correlation import CorrelationPolicy
+from .detection import DetectionLimits, DetectionPolicy, detect, validate_detection
+from .investigation import Policy
 from .live_profile import LIVE
 from .normalize import normalization_ceiling, normalize
 from .replay import ReplayPublicationError, replay
@@ -107,6 +110,28 @@ def _parser() -> argparse.ArgumentParser:
     normal.add_argument("bundle_id", metavar="BUNDLE_ID")
     normal.add_argument("--manifest-sha256", metavar="HEX")
     normal.add_argument("--normalized-version", choices=("1.0", "1.1", "1.2", "1.3"))
+    detection = commands.add_parser(
+        "detect", help="evaluate or validate installed investigation rules"
+    )
+    detection.add_argument("--case", required=True)
+    detection.add_argument("bundle_id", metavar="BUNDLE_ID")
+    detection.add_argument("--normalized", required=True, metavar="HANDLE")
+    detection.add_argument(
+        "--validate", metavar="HANDLE", help="validate a case-local detection product"
+    )
+    detection.add_argument("--manifest-sha256", metavar="HEX")
+    detection.add_argument(
+        "--tcp-review-port",
+        type=int,
+        metavar="PORT",
+        default=31337,
+    )
+    detection.add_argument(
+        "--detection-work",
+        type=int,
+        metavar="N",
+        help="lower the detection-stage work ceiling",
+    )
     for command in (verify, analyze):
         command.add_argument(
             "bundle", metavar="BUNDLE", help="path to the bundle directory"
@@ -114,7 +139,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--manifest-sha256", metavar="HEX", help="independent manifest SHA-256"
         )
-    for command in (verify, analyze, collect, recover, generate, normal):
+    for command in (verify, analyze, collect, recover, generate, normal, detection):
         command.add_argument(
             "--format", dest="output", choices=("human", "json"), help="result format"
         )
@@ -283,6 +308,8 @@ def _run(argv: Sequence[str] | None) -> Exit:
         defaults = (
             normalization_ceiling(args.normalized_version)
             if args.command == "normalize"
+            else Normalization13Limits()
+            if args.command == "detect"
             else DEFAULT_LIMITS
         )
         config = load_config(
@@ -308,8 +335,28 @@ def _run(argv: Sequence[str] | None) -> Exit:
         )
         return Exit.USAGE
 
-    if args.command in ("collect", "recover", "replay", "normalize"):
-        return _case_command(args, config)
+    detection_policy = None
+    if args.command == "detect":
+        try:
+            processing = DetectionLimits(
+                work=DetectionLimits().work
+                if args.detection_work is None
+                else args.detection_work
+            )
+            detection_policy = DetectionPolicy(
+                upstream=CorrelationPolicy(
+                    identity=Policy(
+                        normalization=Normalization13Limits(**asdict(config.limits))
+                    )
+                ),
+                processing=processing,
+                tcp_review_port=args.tcp_review_port,
+            )
+        except (ValueError, Rejected):
+            print("linvest: config.limit_value", file=sys.stderr)
+            return Exit.USAGE
+    if args.command in ("collect", "recover", "replay", "normalize", "detect"):
+        return _case_command(args, config, detection_policy)
 
     try:
         with selected_parent(args.bundle) as (parent, name):
@@ -346,7 +393,11 @@ def _write_stdout(text: str) -> None:
         pending = pending[written:]
 
 
-def _case_command(args: argparse.Namespace, config: Config) -> Exit:
+def _case_command(
+    args: argparse.Namespace,
+    config: Config,
+    detection_policy: DetectionPolicy | None = None,
+) -> Exit:
     if not args.case:
         print("linvest: capture requires --case", file=sys.stderr)
         return Exit.USAGE
@@ -386,7 +437,46 @@ def _case_command(args: argparse.Namespace, config: Config) -> Exit:
             selected_parent(args.case) as (parent, name),
             storage.case_directory(parent, name) as case,
         ):
-            if args.command == "normalize":
+            if detection_policy is not None:
+                selected = (case, args.bundle_id, args.normalized)
+                if args.validate is None:
+                    publication, detection = detect(
+                        *selected,
+                        policy=detection_policy,
+                        expected_manifest_sha256=args.manifest_sha256,
+                    )
+                    result.update(asdict(publication))
+                else:
+                    detection = validate_detection(
+                        *selected,
+                        args.validate,
+                        policy=detection_policy,
+                        expected_manifest_sha256=args.manifest_sha256,
+                    )
+                    result.update(
+                        analysis_id=args.validate,
+                        manifest_sha256=detection.upstream.index.snapshot.manifest_sha256,
+                        capture_state=detection.upstream.index.capture_state,
+                        disposition="detection_valid",
+                    )
+                result.update(
+                    evaluation_sha256=detection.analysis_id,
+                    summary=detection.summary,
+                    authenticity_reference="matched"
+                    if args.manifest_sha256
+                    else "not_supplied",
+                )
+                if config.output == "human":
+                    result["summary"] = {
+                        key: detection.summary[key]
+                        for key in (
+                            "outcomes",
+                            "findings",
+                            "coverage",
+                            "blocking_reasons",
+                        )
+                    }
+            elif args.command == "normalize":
                 result.update(
                     asdict(
                         normalize(

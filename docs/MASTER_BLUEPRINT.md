@@ -232,4 +232,17 @@ source, with every logical pair charged and an exhaustion outcome before
 publication. The correlation ceilings are version-specific and include
 the historically bounded identity index. See the
 [M11-B contract and workload qualification](M11B_Relationships_Contradictions_Coverage.md).
-M11-C requires separate authorization.
+
+### M11-C installed deterministic detection under D02, D04 and D06–D08
+
+The maintainer authorized M11-C on `9c9c3c0`. Detection 1.0 uses one
+exact-replay admission, the approved sampled identity and correlation
+policies, an installed rule registry and a separately bounded evaluation
+phase. Predicate-specific coverage and explicit outcomes preserve limited
+visibility. Evidence and category-linked findings record uncertainty,
+severity rationale and human investigation guidance. A factored socket
+comparison supplies an evidence-quality lead with attribution unresolved.
+The additive `detect` command publishes or validates one private detection
+product through the shared publisher. D01–D11 and historical interfaces
+retain their meanings. M13 consumes validated findings for presentation.
+[M11-C detection contract](M11C_Deterministic_Detection_Findings.md)

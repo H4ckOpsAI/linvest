@@ -25,6 +25,7 @@ Schema = Literal[
     "normalized-1.3",
     "investigation",
     "correlation",
+    "detection",
 ]
 
 

@@ -1,0 +1,1000 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://linvest.dev/schemas/detection-1.0.json",
+  "type": "object",
+  "properties": {
+    "payload": {"$ref": "#/$defs/payload"},
+    "analysis_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  },
+  "required": ["payload", "analysis_id"],
+  "additionalProperties": false,
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "index": {"type": "integer", "minimum": 0, "maximum": 147455},
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "rule": {
+      "enum": [
+        "account.additional_uid_zero",
+        "account.conflicting_declarations",
+        "process.temporary_executable",
+        "process.deleted_executable",
+        "network.review_tcp_port",
+        "network.shared_inode_candidate",
+        "cron.temporary_command",
+        "systemd.temporary_exec",
+        "sudo.nopasswd_all",
+        "ssh.empty_password_declaration",
+        "ssh.authorized_keys_writable",
+        "authentication.ssh_root_acceptance",
+        "evidence.process_inconsistency"
+      ]
+    },
+    "text": {"type": "string", "minLength": 1, "maxLength": 4096},
+    "raw_ref": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "offset": {"type": "integer", "minimum": 0},
+        "length": {"type": "integer", "minimum": 1}
+      },
+      "required": ["artifact_id", "offset", "length"],
+      "additionalProperties": false
+    },
+    "descriptor": {
+      "type": "object",
+      "properties": {
+        "rule_id": {
+          "enum": [
+            "account.additional_uid_zero",
+            "account.conflicting_declarations",
+            "process.temporary_executable",
+            "process.deleted_executable",
+            "network.review_tcp_port",
+            "network.shared_inode_candidate",
+            "cron.temporary_command",
+            "systemd.temporary_exec",
+            "sudo.nopasswd_all",
+            "ssh.empty_password_declaration",
+            "ssh.authorized_keys_writable",
+            "authentication.ssh_root_acceptance",
+            "evidence.process_inconsistency"
+          ]
+        },
+        "version": {"const": "1.0"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "scope": {
+          "enum": [
+            "accounts",
+            "visible",
+            "context",
+            "tcp",
+            "tcp6",
+            "cron",
+            "units",
+            "privilege",
+            "ssh",
+            "auth-files"
+          ]
+        },
+        "observations": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_.:-]{0,95}$"},
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "fields": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_.:-]{0,95}$"},
+          "minItems": 0,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "severity": {"enum": ["informational", "low", "medium"]},
+        "rationale": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "alternative": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "verification": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "additional_evidence": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "limitation": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "category": {"enum": ["security_indicator", "evidence_quality"]},
+        "input": {"enum": ["observation", "contradiction", "relationship"]},
+        "context_axes": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_.:-]{0,95}$"},
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "relationships": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_.:-]{0,95}$"},
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "parameter": {"anyOf": [{"const": "tcp_review_port"}, {"type": "null"}]},
+        "contradiction_kinds": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_.:-]{0,95}$"},
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "subject": {
+          "enum": [
+            "exact_normalized_row",
+            "exact_correlation_contradiction",
+            "exact_factored_correlation_candidate"
+          ]
+        },
+        "coverage_policy": {"const": "bounded_positive_complete_negative.1.0"},
+        "partial_positive": {"const": true},
+        "identity_requirement": {"const": "capture_local_subject_only"},
+        "namespace_requirement": {"const": "no_cross_view_attribution"},
+        "clock_requirement": {"const": "no_temporal_join"},
+        "contradiction_policy": {"const": "retain_relevant_sample_disagreement"},
+        "parameter_definition": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {"const": "integer"},
+                "minimum": {"const": 1},
+                "maximum": {"const": 65535},
+                "default": {"const": 31337}
+              },
+              "required": ["type", "minimum", "maximum", "default"],
+              "additionalProperties": false
+            },
+            {"type": "null"}
+          ]
+        },
+        "descriptor_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      },
+      "required": [
+        "rule_id",
+        "version",
+        "title",
+        "description",
+        "scope",
+        "observations",
+        "fields",
+        "severity",
+        "rationale",
+        "alternative",
+        "verification",
+        "additional_evidence",
+        "limitation",
+        "category",
+        "input",
+        "context_axes",
+        "relationships",
+        "parameter",
+        "contradiction_kinds",
+        "subject",
+        "coverage_policy",
+        "partial_positive",
+        "identity_requirement",
+        "namespace_requirement",
+        "clock_requirement",
+        "contradiction_policy",
+        "parameter_definition",
+        "descriptor_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "dependency": {
+      "type": "object",
+      "properties": {
+        "axis": {
+          "enum": [
+            "requested_scope",
+            "collector_execution",
+            "observed_scope",
+            "acquisition_coverage",
+            "collection_limits",
+            "artifact_presence",
+            "parser_availability",
+            "source_interpretation",
+            "required_field",
+            "identity_resolution",
+            "namespace",
+            "clock",
+            "contradiction",
+            "selection",
+            "candidate_set",
+            "effective_resolution"
+          ]
+        },
+        "state": {"enum": ["satisfied", "unsatisfied", "unknown"]},
+        "reasons": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_.:-]{0,95}$"},
+          "minItems": 0,
+          "maxItems": 8192,
+          "uniqueItems": false
+        },
+        "scope": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 147455}, {"type": "null"}]},
+        "source": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 147455}, {"type": "null"}]},
+        "required": {"type": "boolean"},
+        "field": {
+          "anyOf": [{"type": "string", "pattern": "^[a-z][a-z0-9_.:-]{0,95}$"}, {"type": "null"}]
+        }
+      },
+      "required": ["axis", "state", "reasons", "scope", "source", "required", "field"],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "source": {"type": "integer", "minimum": 0, "maximum": 147455},
+        "observation_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "role": {"type": "string", "pattern": "^[a-z][a-z0-9_.:-]{0,95}$"},
+        "raw_ref": {"$ref": "#/$defs/raw_ref"}
+      },
+      "required": ["source", "observation_id", "role", "raw_ref"],
+      "additionalProperties": false
+    },
+    "subject": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "observation"},
+            "position": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "source": {"type": "integer", "minimum": 0, "maximum": 147455}
+          },
+          "required": ["kind", "position", "source"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "contradiction"},
+            "position": {"type": "integer", "minimum": 0, "maximum": 147455}
+          },
+          "required": ["kind", "position"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "relationship"},
+            "position": {"type": "integer", "minimum": 0, "maximum": 147455}
+          },
+          "required": ["kind", "position"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "source_population"},
+            "position": {"type": "integer", "minimum": 0, "maximum": 147455},
+            "selector": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "accounts",
+                    "visible",
+                    "context",
+                    "tcp",
+                    "tcp6",
+                    "cron",
+                    "units",
+                    "privilege",
+                    "ssh",
+                    "auth-files"
+                  ]
+                },
+                {"type": "null"}
+              ]
+            }
+          },
+          "required": ["kind", "position", "selector"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "scope_population"},
+            "position": {
+              "anyOf": [{"type": "integer", "minimum": 0, "maximum": 147455}, {"type": "null"}]
+            },
+            "selector": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "accounts",
+                    "visible",
+                    "context",
+                    "tcp",
+                    "tcp6",
+                    "cron",
+                    "units",
+                    "privilege",
+                    "ssh",
+                    "auth-files"
+                  ]
+                },
+                {"type": "null"}
+              ]
+            }
+          },
+          "required": ["kind", "position", "selector"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "evaluation": {
+      "type": "object",
+      "properties": {
+        "evaluation_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "rule_id": {
+          "enum": [
+            "account.additional_uid_zero",
+            "account.conflicting_declarations",
+            "process.temporary_executable",
+            "process.deleted_executable",
+            "network.review_tcp_port",
+            "network.shared_inode_candidate",
+            "cron.temporary_command",
+            "systemd.temporary_exec",
+            "sudo.nopasswd_all",
+            "ssh.empty_password_declaration",
+            "ssh.authorized_keys_writable",
+            "authentication.ssh_root_acceptance",
+            "evidence.process_inconsistency"
+          ]
+        },
+        "rule_version": {"const": "1.0"},
+        "subject": {"$ref": "#/$defs/subject"},
+        "scopes": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 147455},
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 147455},
+          "minItems": 0,
+          "maxItems": 8192,
+          "uniqueItems": false
+        },
+        "blocking_dependencies": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 147455},
+          "minItems": 0,
+          "maxItems": 8192,
+          "uniqueItems": false
+        },
+        "status": {"enum": ["matched", "not_matched", "not_evaluated"]},
+        "support": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 147455},
+          "minItems": 0,
+          "maxItems": 8192,
+          "uniqueItems": false
+        },
+        "correlation_support": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 147455},
+          "minItems": 0,
+          "maxItems": 8192,
+          "uniqueItems": false
+        },
+        "correlation_predicate_support": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 147455},
+          "minItems": 0,
+          "maxItems": 8192,
+          "uniqueItems": false
+        },
+        "relationships": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 147455},
+          "minItems": 0,
+          "maxItems": 8192,
+          "uniqueItems": false
+        },
+        "contradictions": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 147455},
+          "minItems": 0,
+          "maxItems": 8192,
+          "uniqueItems": false
+        },
+        "correlation_dependencies": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 147455},
+          "minItems": 0,
+          "maxItems": 8192,
+          "uniqueItems": false
+        }
+      },
+      "required": [
+        "evaluation_id",
+        "rule_id",
+        "rule_version",
+        "subject",
+        "scopes",
+        "dependencies",
+        "blocking_dependencies",
+        "status",
+        "support",
+        "correlation_support",
+        "correlation_predicate_support",
+        "relationships",
+        "contradictions",
+        "correlation_dependencies"
+      ],
+      "additionalProperties": false
+    },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "finding_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "evaluation_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "rule_id": {
+          "enum": [
+            "account.additional_uid_zero",
+            "account.conflicting_declarations",
+            "process.temporary_executable",
+            "process.deleted_executable",
+            "network.review_tcp_port",
+            "network.shared_inode_candidate",
+            "cron.temporary_command",
+            "systemd.temporary_exec",
+            "sudo.nopasswd_all",
+            "ssh.empty_password_declaration",
+            "ssh.authorized_keys_writable",
+            "authentication.ssh_root_acceptance",
+            "evidence.process_inconsistency"
+          ]
+        },
+        "rule_version": {"const": "1.0"},
+        "category": {"enum": ["security_indicator", "evidence_quality"]},
+        "title": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "claim": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "severity": {"enum": ["informational", "low", "medium"]},
+        "severity_rationale": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "uncertainty": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 4096},
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": false
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 4096},
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": false
+        },
+        "guidance": {
+          "type": "object",
+          "properties": {
+            "support_from": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "verify": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "additional_evidence": {"type": "string", "minLength": 1, "maxLength": 4096}
+          },
+          "required": ["support_from", "verify", "additional_evidence"],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "finding_id",
+        "evaluation_id",
+        "rule_id",
+        "rule_version",
+        "category",
+        "title",
+        "claim",
+        "severity",
+        "severity_rationale",
+        "uncertainty",
+        "alternatives",
+        "guidance"
+      ],
+      "additionalProperties": false
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "upstream": {
+          "type": "object",
+          "properties": {
+            "identity": {
+              "type": "object",
+              "properties": {
+                "normalization": {
+                  "type": "object",
+                  "properties": {
+                    "metadata_bytes": {"type": "integer", "minimum": 1, "maximum": 4194304},
+                    "artifact_bytes": {"type": "integer", "minimum": 1, "maximum": 8388608},
+                    "physical_bytes": {"type": "integer", "minimum": 1, "maximum": 33554432},
+                    "logical_bytes": {"type": "integer", "minimum": 1, "maximum": 67108864},
+                    "directory_entries": {"type": "integer", "minimum": 1, "maximum": 1024},
+                    "records": {"type": "integer", "minimum": 1, "maximum": 4608},
+                    "string_chars": {"type": "integer", "minimum": 1, "maximum": 4096},
+                    "depth": {"type": "integer", "minimum": 1, "maximum": 24},
+                    "references": {"type": "integer", "minimum": 1, "maximum": 24576},
+                    "nodes": {"type": "integer", "minimum": 1, "maximum": 393216},
+                    "work": {"type": "integer", "minimum": 1, "maximum": 819200},
+                    "seconds": {"type": "integer", "minimum": 1, "maximum": 10}
+                  },
+                  "required": [
+                    "metadata_bytes",
+                    "artifact_bytes",
+                    "physical_bytes",
+                    "logical_bytes",
+                    "directory_entries",
+                    "records",
+                    "string_chars",
+                    "depth",
+                    "references",
+                    "nodes",
+                    "work",
+                    "seconds"
+                  ],
+                  "additionalProperties": false
+                },
+                "investigation": {
+                  "type": "object",
+                  "properties": {
+                    "metadata_bytes": {"type": "integer", "minimum": 1, "maximum": 2097152},
+                    "artifact_bytes": {"type": "integer", "minimum": 1, "maximum": 8388608},
+                    "physical_bytes": {"type": "integer", "minimum": 1, "maximum": 33554432},
+                    "logical_bytes": {"type": "integer", "minimum": 1, "maximum": 67108864},
+                    "directory_entries": {"type": "integer", "minimum": 1, "maximum": 1024},
+                    "records": {"type": "integer", "minimum": 1, "maximum": 5120},
+                    "string_chars": {"type": "integer", "minimum": 1, "maximum": 4096},
+                    "depth": {"type": "integer", "minimum": 1, "maximum": 24},
+                    "references": {"type": "integer", "minimum": 1, "maximum": 40960},
+                    "nodes": {"type": "integer", "minimum": 1, "maximum": 196608},
+                    "work": {"type": "integer", "minimum": 1, "maximum": 458752},
+                    "seconds": {"type": "integer", "minimum": 1, "maximum": 10}
+                  },
+                  "required": [
+                    "metadata_bytes",
+                    "artifact_bytes",
+                    "physical_bytes",
+                    "logical_bytes",
+                    "directory_entries",
+                    "records",
+                    "string_chars",
+                    "depth",
+                    "references",
+                    "nodes",
+                    "work",
+                    "seconds"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": ["normalization", "investigation"],
+              "additionalProperties": false
+            },
+            "processing": {
+              "type": "object",
+              "properties": {
+                "metadata_bytes": {"type": "integer", "minimum": 1, "maximum": 4194304},
+                "artifact_bytes": {"type": "integer", "minimum": 1, "maximum": 8388608},
+                "physical_bytes": {"type": "integer", "minimum": 1, "maximum": 33554432},
+                "logical_bytes": {"type": "integer", "minimum": 1, "maximum": 67108864},
+                "directory_entries": {"type": "integer", "minimum": 1, "maximum": 1024},
+                "records": {"type": "integer", "minimum": 1, "maximum": 28672},
+                "string_chars": {"type": "integer", "minimum": 1, "maximum": 4096},
+                "depth": {"type": "integer", "minimum": 1, "maximum": 24},
+                "references": {"type": "integer", "minimum": 1, "maximum": 147456},
+                "nodes": {"type": "integer", "minimum": 1, "maximum": 393216},
+                "work": {"type": "integer", "minimum": 1, "maximum": 1441792},
+                "seconds": {"type": "integer", "minimum": 1, "maximum": 10}
+              },
+              "required": [
+                "metadata_bytes",
+                "artifact_bytes",
+                "physical_bytes",
+                "logical_bytes",
+                "directory_entries",
+                "records",
+                "string_chars",
+                "depth",
+                "references",
+                "nodes",
+                "work",
+                "seconds"
+              ],
+              "additionalProperties": false
+            },
+            "relationships": {
+              "type": "object",
+              "properties": {
+                "candidates": {"type": "integer", "minimum": 1, "maximum": 360448},
+                "per_key": {"type": "integer", "minimum": 1, "maximum": 768},
+                "per_endpoint": {"type": "integer", "minimum": 1, "maximum": 704},
+                "relationships": {"type": "integer", "minimum": 1, "maximum": 3072},
+                "contradictions": {"type": "integer", "minimum": 1, "maximum": 512},
+                "eligibility": {"type": "integer", "minimum": 1, "maximum": 8192}
+              },
+              "required": [
+                "candidates",
+                "per_key",
+                "per_endpoint",
+                "relationships",
+                "contradictions",
+                "eligibility"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": ["identity", "processing", "relationships"],
+          "additionalProperties": false
+        },
+        "processing": {
+          "type": "object",
+          "properties": {
+            "metadata_bytes": {"type": "integer", "minimum": 1, "maximum": 6291456},
+            "artifact_bytes": {"type": "integer", "minimum": 1, "maximum": 8388608},
+            "physical_bytes": {"type": "integer", "minimum": 1, "maximum": 33554432},
+            "logical_bytes": {"type": "integer", "minimum": 1, "maximum": 67108864},
+            "directory_entries": {"type": "integer", "minimum": 1, "maximum": 1024},
+            "records": {"type": "integer", "minimum": 1, "maximum": 24576},
+            "string_chars": {"type": "integer", "minimum": 1, "maximum": 4096},
+            "depth": {"type": "integer", "minimum": 1, "maximum": 24},
+            "references": {"type": "integer", "minimum": 1, "maximum": 131072},
+            "nodes": {"type": "integer", "minimum": 1, "maximum": 393216},
+            "work": {"type": "integer", "minimum": 1, "maximum": 786432},
+            "seconds": {"type": "integer", "minimum": 1, "maximum": 10}
+          },
+          "required": [
+            "metadata_bytes",
+            "artifact_bytes",
+            "physical_bytes",
+            "logical_bytes",
+            "directory_entries",
+            "records",
+            "string_chars",
+            "depth",
+            "references",
+            "nodes",
+            "work",
+            "seconds"
+          ],
+          "additionalProperties": false
+        },
+        "evaluation": {
+          "type": "object",
+          "properties": {
+            "evaluations": {"type": "integer", "minimum": 1, "maximum": 8192},
+            "predicates": {"type": "integer", "minimum": 1, "maximum": 8192},
+            "findings": {"type": "integer", "minimum": 1, "maximum": 3072},
+            "candidate_groups": {"type": "integer", "minimum": 1, "maximum": 3072},
+            "expanded_pairs": {"type": "integer", "minimum": 0, "maximum": 0}
+          },
+          "required": ["evaluations", "predicates", "findings", "candidate_groups", "expanded_pairs"],
+          "additionalProperties": false
+        },
+        "tcp_review_port": {"type": "integer", "minimum": 1, "maximum": 65535}
+      },
+      "required": ["upstream", "processing", "evaluation", "tcp_review_port"],
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "evaluations": {"type": "integer", "minimum": 0},
+        "outcomes": {
+          "type": "object",
+          "properties": {
+            "matched": {"type": "integer", "minimum": 0},
+            "not_matched": {"type": "integer", "minimum": 0},
+            "not_evaluated": {"type": "integer", "minimum": 0}
+          },
+          "required": ["matched", "not_matched", "not_evaluated"],
+          "additionalProperties": false
+        },
+        "by_rule": {
+          "type": "object",
+          "properties": {
+            "account.additional_uid_zero": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "account.conflicting_declarations": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "process.temporary_executable": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "process.deleted_executable": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "network.review_tcp_port": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "network.shared_inode_candidate": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "cron.temporary_command": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "systemd.temporary_exec": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "sudo.nopasswd_all": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "ssh.empty_password_declaration": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "ssh.authorized_keys_writable": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "authentication.ssh_root_acceptance": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            },
+            "evidence.process_inconsistency": {
+              "type": "object",
+              "properties": {
+                "matched": {"type": "integer", "minimum": 0},
+                "not_matched": {"type": "integer", "minimum": 0},
+                "not_evaluated": {"type": "integer", "minimum": 0}
+              },
+              "required": ["matched", "not_matched", "not_evaluated"],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "account.additional_uid_zero",
+            "account.conflicting_declarations",
+            "process.temporary_executable",
+            "process.deleted_executable",
+            "network.review_tcp_port",
+            "network.shared_inode_candidate",
+            "cron.temporary_command",
+            "systemd.temporary_exec",
+            "sudo.nopasswd_all",
+            "ssh.empty_password_declaration",
+            "ssh.authorized_keys_writable",
+            "authentication.ssh_root_acceptance",
+            "evidence.process_inconsistency"
+          ],
+          "additionalProperties": false
+        },
+        "blocking_reasons": {
+          "type": "object",
+          "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9_.:-]{0,95}$"},
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "complete": {"type": "integer", "minimum": 0},
+            "partial": {"type": "integer", "minimum": 0},
+            "unavailable": {"type": "integer", "minimum": 0},
+            "unknown": {"type": "integer", "minimum": 0}
+          }
+        },
+        "findings": {
+          "type": "object",
+          "properties": {
+            "informational": {"type": "integer", "minimum": 0},
+            "low": {"type": "integer", "minimum": 0},
+            "medium": {"type": "integer", "minimum": 0}
+          },
+          "required": ["informational", "low", "medium"],
+          "additionalProperties": false
+        },
+        "predicates": {"type": "integer", "minimum": 0},
+        "candidate_groups": {"type": "integer", "minimum": 0},
+        "expanded_pairs": {"const": 0}
+      },
+      "required": [
+        "evaluations",
+        "outcomes",
+        "by_rule",
+        "blocking_reasons",
+        "coverage",
+        "findings",
+        "predicates",
+        "candidate_groups",
+        "expanded_pairs"
+      ],
+      "additionalProperties": false
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "format": {"const": "linvest.detection"},
+        "version": {"const": "1.0"},
+        "sensitivity": {"const": "restricted"},
+        "evaluation": {"const": "complete_under_installed_policy"},
+        "capture_id": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "bundle_id": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "capture_state": {"enum": ["complete", "incomplete"]},
+        "manifest_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "normalized_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "normalized_version": {"const": "1.3"},
+        "identity_analysis_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "identity_version": {"const": "1.0"},
+        "identity_engine": {"const": "linvest.identity.1.1"},
+        "admission_policy": {"const": "exact-replay.1.0"},
+        "relationship_policy": {"const": "scoped-samples.1.0"},
+        "correlation_analysis_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "correlation_version": {"const": "1.0"},
+        "correlation_engine": {"const": "linvest.correlation.1.0"},
+        "engine": {"const": "linvest.detection.1.0"},
+        "ruleset_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "config": {"$ref": "#/$defs/config"},
+        "registry": {
+          "type": "object",
+          "properties": {
+            "id": {"const": "linvest.rules.1.0"},
+            "rules": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/descriptor"},
+              "minItems": 1,
+              "maxItems": 32,
+              "uniqueItems": false
+            },
+            "effective_parameters": {
+              "type": "object",
+              "properties": {"tcp_review_port": {"type": "integer", "minimum": 1, "maximum": 65535}},
+              "required": ["tcp_review_port"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["id", "rules", "effective_parameters"],
+          "additionalProperties": false
+        },
+        "summary": {"$ref": "#/$defs/summary"},
+        "dependencies": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/dependency"},
+          "minItems": 0,
+          "maxItems": 24576,
+          "uniqueItems": false
+        },
+        "evidence": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/evidence"},
+          "minItems": 0,
+          "maxItems": 24576,
+          "uniqueItems": false
+        },
+        "evaluations": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/evaluation"},
+          "minItems": 0,
+          "maxItems": 8192,
+          "uniqueItems": false
+        },
+        "findings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/finding"},
+          "minItems": 0,
+          "maxItems": 3072,
+          "uniqueItems": false
+        }
+      },
+      "required": [
+        "format",
+        "version",
+        "sensitivity",
+        "evaluation",
+        "capture_id",
+        "bundle_id",
+        "capture_state",
+        "manifest_sha256",
+        "normalized_sha256",
+        "normalized_version",
+        "identity_analysis_id",
+        "identity_version",
+        "identity_engine",
+        "admission_policy",
+        "relationship_policy",
+        "correlation_analysis_id",
+        "correlation_version",
+        "correlation_engine",
+        "engine",
+        "ruleset_sha256",
+        "config",
+        "registry",
+        "summary",
+        "dependencies",
+        "evidence",
+        "evaluations",
+        "findings"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
