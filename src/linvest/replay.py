@@ -105,6 +105,7 @@ def publish(
         "analysis.json": "analysis",
         "normalized.json": "normalized",
         "investigation.json": "investigation",
+        "correlation.json": "correlation",
     }.get(filename)
     require(
         prefix is not None

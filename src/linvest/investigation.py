@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 
 from . import storage
@@ -64,8 +64,18 @@ def _read(case: int, identifier: str, kind: str, budget: Budget) -> bytes:
     return data
 
 
+IDENTITY_ENGINE = "linvest.identity.1.1"
+ADMISSION_POLICY = "exact-replay.1.0"
+
+
 def _admit(
-    case: int, bundle: str, normalized: str, expected: str | None, policy: Policy
+    case: int,
+    bundle: str,
+    normalized: str,
+    expected: str | None,
+    policy: Policy,
+    *,
+    parent: Limits | None = None,
 ) -> tuple[Index, Budget]:
     require(type(policy) is Policy, "config.limit_value")
     normal = Budget(policy.normalization)
@@ -84,7 +94,19 @@ def _admit(
         "investigation.runtime_failure",
     )
     normal.tick(0)
-    budget = Budget(policy.investigation)
+    if parent is None:
+        budget = Budget(policy.investigation)
+    else:
+        limits = policy.investigation
+        budget = Budget(
+            replace(parent, seconds=min(parent.seconds, limits.seconds))
+        ).phase(
+            replace(
+                limits,
+                records=min(parent.records, limits.records),
+                references=min(parent.references, limits.references),
+            )
+        )
     # The input is opaque. Never dispatch, decode or select limits from supplied JSON.
     supplied = _read(case, normalized, "normalized", budget.phase(policy.normalization))
     require(wire == supplied, "investigation.normalized_mismatch")
@@ -92,14 +114,16 @@ def _admit(
     return _index(snapshot, data, digest, views, budget), budget
 
 
-def _product(index: Index, policy: Policy, budget: Budget) -> bytes:
+def _identity_product(
+    index: Index, policy: Policy, budget: Budget
+) -> tuple[str, bytes]:
     snapshot = index.snapshot
     payload: Document = {
         "format": "linvest.investigation",
         "version": "1.0",
         "sensitivity": "restricted",
-        "engine": "linvest.identity.1.1",
-        "policy": "exact-replay.1.0",
+        "engine": IDENTITY_ENGINE,
+        "policy": ADMISSION_POLICY,
         "config": asdict(policy),
         "normalized_version": "1.3",
         "manifest_sha256": snapshot.manifest_sha256,
@@ -182,7 +206,11 @@ def _product(index: Index, policy: Policy, budget: Budget) -> bytes:
     wire = deterministic_bytes(document)
     require(len(wire) <= budget.limits.metadata_bytes, "limit.metadata")
     budget.tick(1 + len(wire) // 4096)
-    return wire
+    return document["analysis_id"], wire
+
+
+def _product(index: Index, policy: Policy, budget: Budget) -> bytes:
+    return _identity_product(index, policy, budget)[1]
 
 
 def investigate(

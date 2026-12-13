@@ -1,0 +1,941 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "payload",
+    "analysis_id"
+  ],
+  "properties": {
+    "payload": {
+      "$ref": "#/$defs/payload"
+    },
+    "analysis_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://linvest.dev/schemas/correlation-1.0.json",
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "version",
+        "sensitivity",
+        "manifest_sha256",
+        "normalized_sha256",
+        "normalized_version",
+        "identity_analysis_id",
+        "identity_version",
+        "identity_engine",
+        "admission_policy",
+        "engine",
+        "relationship_policy",
+        "capture_id",
+        "bundle_id",
+        "capture_state",
+        "config",
+        "evidence",
+        "supports",
+        "eligibility",
+        "relationships",
+        "contradictions",
+        "attempted_candidates",
+        "evaluation"
+      ],
+      "properties": {
+        "format": {
+          "const": "linvest.correlation"
+        },
+        "version": {
+          "const": "1.0"
+        },
+        "sensitivity": {
+          "const": "restricted"
+        },
+        "manifest_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "normalized_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "normalized_version": {
+          "const": "1.3"
+        },
+        "identity_analysis_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "identity_version": {
+          "const": "1.0"
+        },
+        "identity_engine": {
+          "const": "linvest.identity.1.1"
+        },
+        "admission_policy": {
+          "const": "exact-replay.1.0"
+        },
+        "engine": {
+          "const": "linvest.correlation.1.0"
+        },
+        "relationship_policy": {
+          "const": "scoped-samples.1.0"
+        },
+        "capture_id": {
+          "$ref": "urn:linvest:v1:common#/$defs/id"
+        },
+        "bundle_id": {
+          "type": "string",
+          "pattern": "^bundle-[0-9a-f]{32}$"
+        },
+        "capture_state": {
+          "enum": [
+            "complete",
+            "incomplete"
+          ]
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "identity",
+            "processing",
+            "relationships"
+          ],
+          "properties": {
+            "identity": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "normalization",
+                "investigation"
+              ],
+              "properties": {
+                "normalization": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "metadata_bytes",
+                    "artifact_bytes",
+                    "physical_bytes",
+                    "logical_bytes",
+                    "directory_entries",
+                    "records",
+                    "string_chars",
+                    "depth",
+                    "references",
+                    "nodes",
+                    "work",
+                    "seconds"
+                  ],
+                  "properties": {
+                    "metadata_bytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "artifact_bytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "physical_bytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "logical_bytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "directory_entries": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "records": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "string_chars": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "depth": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "references": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "nodes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "work": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "seconds": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                },
+                "investigation": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "metadata_bytes",
+                    "artifact_bytes",
+                    "physical_bytes",
+                    "logical_bytes",
+                    "directory_entries",
+                    "records",
+                    "string_chars",
+                    "depth",
+                    "references",
+                    "nodes",
+                    "work",
+                    "seconds"
+                  ],
+                  "properties": {
+                    "metadata_bytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "artifact_bytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "physical_bytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "logical_bytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "directory_entries": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "records": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "string_chars": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "depth": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "references": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "nodes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "work": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "seconds": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
+            },
+            "processing": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "metadata_bytes",
+                "artifact_bytes",
+                "physical_bytes",
+                "logical_bytes",
+                "directory_entries",
+                "records",
+                "string_chars",
+                "depth",
+                "references",
+                "nodes",
+                "work",
+                "seconds"
+              ],
+              "properties": {
+                "metadata_bytes": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "artifact_bytes": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "physical_bytes": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "logical_bytes": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "directory_entries": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "records": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "string_chars": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "depth": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "references": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "nodes": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "work": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "candidates",
+                "per_key",
+                "per_endpoint",
+                "relationships",
+                "contradictions",
+                "eligibility"
+              ],
+              "properties": {
+                "candidates": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "per_key": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "per_endpoint": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "relationships": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "contradictions": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "eligibility": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          },
+          "maxItems": 28672,
+          "minItems": 0
+        },
+        "supports": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxItems": 768,
+            "minItems": 1
+          },
+          "maxItems": 28672,
+          "minItems": 0
+        },
+        "eligibility": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/eligibility"
+          },
+          "maxItems": 8192,
+          "minItems": 0
+        },
+        "relationships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relationship"
+          },
+          "maxItems": 3072,
+          "minItems": 0
+        },
+        "contradictions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/contradiction"
+          },
+          "maxItems": 512,
+          "minItems": 0
+        },
+        "attempted_candidates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 360448
+        },
+        "evaluation": {
+          "const": "complete_under_installed_policy"
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "observation_id",
+        "role",
+        "raw_ref"
+      ],
+      "properties": {
+        "source": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "observation_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{0,95}$"
+        },
+        "raw_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "artifact_id",
+            "offset",
+            "length"
+          ],
+          "properties": {
+            "artifact_id": {
+              "$ref": "urn:linvest:v1:common#/$defs/id"
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "eligibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "axis",
+        "state",
+        "reasons",
+        "scope",
+        "source",
+        "support"
+      ],
+      "properties": {
+        "axis": {
+          "enum": [
+            "requested_scope",
+            "collector_execution",
+            "observed_scope",
+            "acquisition_coverage",
+            "collection_limits",
+            "artifact_presence",
+            "parser_availability",
+            "source_interpretation",
+            "required_field",
+            "identity_resolution",
+            "namespace",
+            "clock",
+            "contradiction",
+            "selection",
+            "candidate_set",
+            "effective_resolution",
+            "transport_membership"
+          ]
+        },
+        "state": {
+          "enum": [
+            "satisfied",
+            "unsatisfied",
+            "unknown"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{0,95}$"
+          },
+          "maxItems": 32,
+          "minItems": 0
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "support": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "scope",
+        "support"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "process_directory",
+            "descriptor_enumeration",
+            "numbered_descriptor_frame",
+            "descriptor_socket_samples",
+            "socket_table_samples",
+            "process_stat_sample",
+            "process_status_component",
+            "account.declaration",
+            "group.declaration",
+            "group_member_token",
+            "filesystem_parent_frame",
+            "filesystem_child_frame",
+            "filesystem_source_frame",
+            "systemd_unit_frame",
+            "systemd_drop_in_frame",
+            "systemd_link_observation",
+            "cron_spool_member",
+            "authorized_keys_home_name",
+            "cron_user_token",
+            "source_reported_authentication_event",
+            "journal_reported_emitter_uid",
+            "journal_event",
+            "ssh_match_header",
+            "ssh_context_extent",
+            "identity.nss",
+            "sudo.declaration",
+            "cron.declaration",
+            "cron.periodic_member",
+            "systemd.declaration",
+            "systemd.link",
+            "ssh.declaration",
+            "ssh.authorized_keys_stat"
+          ]
+        },
+        "scope": {
+          "enum": [
+            "artifact_directory",
+            "table_acquisition",
+            "local_declaration_source",
+            "filesystem_artifact",
+            "source_observation",
+            "authentication_event"
+          ]
+        },
+        "support": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "relationship": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "relationship_id",
+        "kind",
+        "predicate",
+        "left",
+        "right",
+        "disposition",
+        "predicate_support",
+        "eligibility",
+        "contradictions",
+        "context"
+      ],
+      "properties": {
+        "relationship_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "kind": {
+          "enum": [
+            "process_identity",
+            "descriptor_enumeration",
+            "process_descriptor",
+            "descriptor_socket_table",
+            "process_local_number",
+            "group_member_account",
+            "filesystem_membership",
+            "local_account_source",
+            "local_group_source",
+            "nss_source",
+            "privilege_source",
+            "cron_source",
+            "cron_periodic_metadata",
+            "systemd_source",
+            "systemd_link_source",
+            "ssh_source",
+            "authorized_key_metadata",
+            "ssh_conditional_context",
+            "systemd_drop_in",
+            "systemd_link_unit",
+            "cron_spool_account",
+            "authorized_keys_home_account",
+            "cron_user_account",
+            "authentication_account",
+            "journal_local_number"
+          ]
+        },
+        "predicate": {
+          "enum": [
+            "bracketing_directory_identity_compatible",
+            "directory_has_enumeration_frame",
+            "number_selected_and_link_sampled",
+            "equal_nonzero_inode_token",
+            "equal_local_number",
+            "equal_local_name_bytes",
+            "parent_inventory_names_child_frame",
+            "installed_legacy_root_contains_nested_frame",
+            "local_account_line_acquired",
+            "local_group_line_acquired",
+            "nss_declaration_acquired",
+            "privilege_declaration_acquired",
+            "cron_declaration_acquired",
+            "cron_member_mode_sampled",
+            "systemd_declaration_acquired",
+            "systemd_link_target_sampled",
+            "ssh_declaration_acquired",
+            "authorized_keys_mode_sampled",
+            "declaration_follows_source_match_boundary",
+            "exact_unit_name_in_observed_drop_in_directory",
+            "lexical_target_matches_acquired_unit_path"
+          ]
+        },
+        "left": {
+          "$ref": "#/$defs/endpoint"
+        },
+        "right": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/endpoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "disposition": {
+          "enum": [
+            "supported_sampled",
+            "ambiguous_candidate",
+            "contradicted_claim",
+            "insufficient_evidence"
+          ]
+        },
+        "predicate_support": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxItems": 8,
+          "minItems": 0
+        },
+        "eligibility": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxItems": 128,
+          "minItems": 0
+        },
+        "contradictions": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxItems": 512,
+          "minItems": 0
+        },
+        "context": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "directory_source": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "directory_pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "descriptor": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "descriptor_state": {
+              "enum": [
+                "outside_defensible_selection",
+                "socket_link_observed",
+                "non_socket_target_filtered",
+                "descriptor_malformed",
+                "descriptor_unavailable",
+                "descriptor_unresolved"
+              ]
+            },
+            "inode": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,19}$"
+            },
+            "protocol": {
+              "enum": [
+                "tcp",
+                "udp",
+                "unix"
+              ]
+            },
+            "address_family": {
+              "enum": [
+                "ipv4",
+                "ipv6",
+                "unix"
+              ]
+            },
+            "pair_count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "process_resolution": {
+              "enum": [
+                "sampled",
+                "unresolved",
+                "conflicting"
+              ]
+            },
+            "target_network_context": {
+              "enum": [
+                "compatible",
+                "changed",
+                "unresolved"
+              ]
+            },
+            "executable_context": {
+              "enum": [
+                "compatible",
+                "changed",
+                "unresolved"
+              ]
+            },
+            "component": {
+              "enum": [
+                "uid_real",
+                "uid_effective",
+                "uid_saved",
+                "uid_filesystem",
+                "gid_real",
+                "gid_effective",
+                "gid_saved",
+                "gid_filesystem"
+              ]
+            },
+            "clock_basis": {
+              "enum": [
+                "local_unknown_year_zone",
+                "declared_offset",
+                "journal"
+              ]
+            },
+            "target_network_before_source": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "target_network_after_source": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "table_worker_network_source": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "table_source": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "contradiction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contradiction_id",
+        "kind",
+        "claim",
+        "left",
+        "right",
+        "reason",
+        "context",
+        "effect"
+      ],
+      "properties": {
+        "contradiction_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "kind": {
+          "enum": [
+            "identity_conflict",
+            "acquisition_inconsistency",
+            "declaration_conflict"
+          ]
+        },
+        "claim": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{0,95}$"
+        },
+        "left": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "right": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{0,95}$"
+        },
+        "context": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "directory_source": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "directory_pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "declaration_source": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "effect": {
+          "const": "withhold_single_identity"
+        }
+      }
+    }
+  }
+}

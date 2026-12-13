@@ -213,3 +213,23 @@ and finding collections are closed empty in this version. Opening them
 requires versioned downstream contracts and separate authorization.
 No accepted decision changes. Implementation review is pending.
 [Investigation contract and qualification](M11A_Investigation_Contracts_Identity.md)
+
+### M11-B scoped relationships under D01, D02, D04–D08
+
+The maintainer approved the M11-A-R1 baseline at `4fbadbf` and authorized
+M11-B over normalized 1.3 and identity engine 1.1. Installed correlation
+1.0 is a new intermediate contract. It preserves investigation 1.0's
+empty downstream collections and all historical public entry points.
+The Python API replays the exact original, normalized and identity
+bindings once per invocation and reconstructs supplied correlation
+products. It uses the established private publisher. No D01–D11 decision
+changes.
+
+The correlation stage emits sampled relationships, factored ambiguous
+inode candidates, incompatible identity observations and per-claim typed
+dependencies. An inode group is lossless within one directory and table
+source, with every logical pair charged and an exhaustion outcome before
+publication. The correlation ceilings are version-specific and include
+the historically bounded identity index. See the
+[M11-B contract and workload qualification](M11B_Relationships_Contradictions_Coverage.md).
+M11-C requires separate authorization.
