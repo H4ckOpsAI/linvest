@@ -27,7 +27,7 @@ def _positions(prefix: str, values: list[int]) -> str:
     shown = ", ".join(f"{prefix}{i}" for i in values[:8])
     if len(values) > 8:
         shown += f", plus {len(values) - 8} in the index"
-    return shown or "—"
+    return shown or "(none)"
 
 
 def _raw(row: Document) -> str:

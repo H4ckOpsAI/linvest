@@ -15,18 +15,28 @@ import pytest
 from jsonschema import Draft202012Validator
 from test_detection import publish_input, scenario
 from test_investigation import consistent_host, product
-from test_normal_linux import process_samples, status_bytes
+from test_normal_linux import dispatcher, process_samples, status_bytes
 from test_normal_network import HEADERS, ROW4, dense_tables, tables
 from test_normal_system import valid_system
 from test_normalize import forbid
 from test_persistence import opened
 from test_system import system_tree  # noqa: F401
 
-from linvest import cli, detection, investigation, storage
+from linvest import (
+    cli,
+    detection,
+    investigation,
+    normalize,
+    persistence,
+    storage,
+    supervision,
+    verify_bundle,
+)
 from linvest.contract import Rejected, validator
+from linvest.live_profile import LIVE
 from linvest.replay import ReplayPublicationError
 from linvest.report import ReportLimits, ReportPolicy, report, validate_report
-from linvest.report_markdown import literal
+from linvest.report_markdown import _positions, literal
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -99,6 +109,128 @@ def resolve_all(root, model, upstream):
                 }
             else:
                 assert row["excerpt"] is None
+
+
+def test_empty_markdown_positions_use_ascii():
+    assert _positions("Q", []).encode("ascii") == b"(none)"
+
+
+@pytest.mark.parametrize("interrupted", [False, True], ids=["complete", "interrupted"])
+def test_empty_report_inventory_budget(workspace, monkeypatch, interrupted):
+    monkeypatch.setattr(
+        supervision,
+        "supervise_stream",
+        dispatcher([], consistent_host(), {}, tables=tables()),
+    )
+    state = "incomplete" if interrupted else "complete"
+    with opened(workspace) as case:
+        stage = "d" * 32
+        if interrupted:
+            with pytest.raises(KeyboardInterrupt):
+                persistence.capture_stream(
+                    case, stage, profile=LIVE, interrupt_at="live-process"
+                )
+            original = persistence.recover(case, stage)
+        else:
+            original = persistence.capture_stream(case, stage, profile=LIVE)
+        with storage.folder(case, "bundles") as bundles:
+            verified = verify_bundle(
+                bundles,
+                original.bundle_id,
+                expected_manifest_sha256=original.manifest_sha256,
+            )
+        assert verified.disposition == f"valid_{state}"
+        manifest = json.loads(verified.snapshot.manifest_bytes)
+        planned = [row["slot_id"] for row in manifest["plan"]]
+        attempted = [row["slot_id"] for row in manifest["attempts"]]
+        assert planned == ["live-host", "live-process", "live-net"]
+        assert attempted == (planned[:-1] if interrupted else planned)
+
+        normal = normalize.normalize(case, original.bundle_id, version="1.3")
+        supplied, upstream = detection.detect(
+            case, original.bundle_id, normal.analysis_id
+        )
+        args = (case, original.bundle_id, normal.analysis_id, supplied.analysis_id)
+        publication = report(*args)
+        json_path, md_path = render_paths(workspace, publication)
+        payload = json.loads(json_path.read_bytes())["payload"]
+        detection_payload = json.loads(upstream.wire)["payload"]
+        assert (
+            publication.capture_state
+            == payload["investigation"]["capture_state"]
+            == state
+        )
+        assert payload["findings"] == detection_payload["findings"] == []
+        assert payload["evaluations"] == detection_payload["evaluations"]
+        assert payload["summary"] == detection_payload["summary"]
+        assert any(
+            row["status"] == "not_evaluated"
+            and row["subject"]["kind"] == "scope_population"
+            and row["subject"]["position"] is None
+            and not row["scopes"]
+            and not row["support"]
+            for row in payload["evaluations"]
+        )
+        markdown = md_path.read_bytes().decode("ascii")
+        assert (
+            "The installed rules produced zero findings for the evaluated evidence."
+            in markdown
+        )
+        assert [row["slot_id"] for row in payload["inventory"]["collectors"]] == planned
+        assert {row["attempt_id"] for row in payload["inventory"]["artifacts"]} <= {
+            row["attempt_id"] for row in manifest["attempts"]
+        }
+        net_scopes = [
+            row for row in payload["indexes"]["scopes"] if row["slot_id"] == "live-net"
+        ]
+        assert len(net_scopes) == 5
+        if interrupted:
+            assert all(
+                row["coverage"] == "unknown"
+                and row["requested"]
+                and row["observed"] is None
+                and row["attempt_id"] is None
+                and row["attempt_status"] is None
+                and not row["has_artifact"]
+                for row in net_scopes
+            )
+        else:
+            assert all(
+                row["coverage"] == "complete" and row["has_artifact"]
+                for row in net_scopes
+            )
+            empty_sources = {
+                position
+                for position, source in enumerate(payload["indexes"]["sources"])
+                if source["interpretation"] == "empty"
+            }
+            assert any(
+                row["status"] == "not_matched"
+                and row["subject"]["kind"] == "source_population"
+                and row["subject"]["position"] in empty_sources
+                for row in payload["evaluations"]
+            )
+
+        records = (
+            sum(map(len, payload["inventory"].values()))
+            + sum(map(len, payload["indexes"].values()))
+            + len(payload["registry"]["rules"])
+            + len(payload["evaluations"])
+            + len(payload["findings"])
+        )
+        analyses = json_path.parent.parent
+        before = set(analyses.iterdir())
+        with pytest.raises(Rejected, match=r"limit\.records"):
+            report(
+                *args, policy=ReportPolicy(processing=ReportLimits(records=records - 1))
+            )
+        assert set(analyses.iterdir()) == before
+        policy = ReportPolicy(processing=ReportLimits(records=records))
+        bounded = report(*args, policy=policy)
+        assert (
+            validate_report(*args, bounded.analysis_id, policy=policy).report_sha256
+            == bounded.report_sha256
+        )
 
 
 @pytest.mark.parametrize("seeded", [False, True], ids=["benign", "seeded"])

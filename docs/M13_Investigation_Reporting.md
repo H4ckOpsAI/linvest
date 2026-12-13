@@ -367,6 +367,132 @@ Retain exact citation roles, group structure, omitted display detail and
 uncertainty in any output. Rendering qualification must cover malformed
 Unicode, HTML and PDF active content and blocked resource loads.
 
+## M13-R1 boundary corrections
+
+The reviewed baseline is `79b51df` on
+`review/m13-investigation-reporting`. Report 1.0 and its admission,
+publication and rendering contracts retain their installed versions.
+
+### Markdown position lists
+
+A current admitted report cannot emit the previous empty position
+marker. Finding rows originate from matched observation, contradiction
+or relationship evaluations. The observation supplies its source scope.
+A contradiction supplies the scopes of its positive sources. A matched
+socket relationship supplies endpoint scopes, and its eligibility list
+contains the namespace, worker-view and clock assessments. Every other
+Markdown position-list call checks for members before formatting it.
+Withheld scope populations can carry an empty scope list when the
+selector was outside the requested profile. Markdown summarizes those
+evaluations with the outcome counts and blocker reasons. Reports with
+zero findings skip the finding position-list formatting.
+
+The fallback nonetheless failed the renderer's ASCII encoding when
+called with an empty list. It now returns `(none)`. The regression
+exercises that encoding directly. The installed bounded literal escaping
+and all admitted report language are preserved.
+
+### Materialized inventory records
+
+The reporting record ceiling charges materialized artifact, collector,
+parser and rule rows, findings and evaluations, and rows in each evidence
+and coverage index. The collector inventory projects the verified
+manifest plan, so the charge uses the plan length. The attempted
+acquisition remains distinct through the attempt and status fields of
+each scope and the attempt linkage of acquired artifacts.
+
+The complete control materialized three planned collectors and three
+attempts. Interrupting at the process collector and recovering through
+the existing coordinator produced an independently verified incomplete
+capture with three planned collectors and two attempts. The five
+unattempted network scopes kept their requested selectors and unknown
+coverage. They had no observed scope, attempt status or artifact.
+Charging attempts had allowed this report to pass at one record below
+the actual materialized count. The regression counts the emitted record
+tables independently, requires rejection at one below the count, and
+checks publication and exact validation at the count for both captures.
+Both produce zero findings with preserved evaluation and summary
+inventories. The reporting ceilings are unchanged.
+
+R3 reuses the baseline tests for hostile and non-UTF-8 presentation,
+selected-directory gaps, all three format selections, deterministic
+reconstruction and atomic multi-format publication. The original and
+derived products continue through the exact-replay workflow. The
+M14 timing, storage and platform gates remain open.
+
+### Focused report inspection
+
+The complete and recovered reports exercised the empty finding section
+and withheld populations through public generation and validation.
+The controlled benign and seeded Markdown reports were generated again
+and inspected in the private ext4 case area.
+
+| Controlled capture | Findings | Matched / scoped negative / withheld | Markdown bytes |
+| --- | ---: | ---: | ---: |
+| Benign | 2 | 2 / 11 / 31 | 18,446 |
+| Seeded | 18 | 18 / 7 / 23 | 47,461 |
+
+The benign report kept the low-severity sampled executable finding
+separate from the informational socket lead. The seeded report presented
+both exact references for each of seven contradictions. Its sudo and SSH
+declarations retained effective authorization as unresolved. Finding
+labels, scope gaps, grouped support and the citation appendix remained
+readable, with no material defect observed in those samples.
+
+The installed CPython 3.11.15 CLI also generated and validated both
+formats on an ordinary-user Kali Rolling ext4 capture with five complete
+scopes and two partial scopes. It retained 20 scoped negatives, 139
+withheld evaluations and zero findings. Input bytes, file modes, inodes
+and timestamps were unchanged. The offline phases ran under execution
+and network denial audit hooks with zero denied attempts.
+
+### Static, canonical and packaging checks
+
+Ruff lint, format and source security rules passed, along with strict
+mypy on 47 modules. The offline lock, existing environment sync and
+dependency checks passed. The no-build-isolation offline wheel used
+setuptools 80.9.0 and was reinstalled in the qualified 3.11.15 environment.
+All 11 installed schemas, eight frozen checksums and 62 package members
+passed independent comparisons. Each environment matched the 21
+applicable locked versions. The wheel SHA-256 is
+`b9a10f246aea957e65c406926bcfae9b14ca2575132ba18af60ccf9ebd068fc6`.
+
+The fixed synthetic case reproduced normalized 1.0–1.3, investigation,
+correlation and the approved Detection 1.0 product byte for byte.
+Both report formats matched across source, installed wheel and the
+M13 baseline for that case. Independent canonical report and detection
+encoding and digest checks passed, along with historical synthetic
+verification, replay and analysis validation.
+
+### Sequential full qualification and dense workloads
+
+The source suite ran on CPython 3.14.10 with the private ext4 test parent
+and passed 982 tests in 838.41 seconds with zero skips. The isolated
+CPython 3.11.15 wheel suite followed from outside the checkout and
+passed 982 tests in 861.93 seconds with zero skips. Test collection
+preserved all 979 baseline IDs and added three cases.
+
+Both workloads retained their existing 1,272 and 1,368 evaluation
+inventories respectively. The matching workload preserved 327,680
+logical socket alternatives in 128 groups with zero pair expansion.
+The record and reference counts match the M13 baseline. The inventory
+correction tracks the same record count on complete captures, where
+these plans have one attempt per slot.
+
+| Runtime and workload | Model records / references | JSON / Markdown bytes | Generation / validation seconds | Report work, generation / validation |
+| --- | ---: | ---: | ---: | ---: |
+| 3.14.10 source, approved | 32,951 / 120,969 | 7,352,596 / 113,318 | 18.59 / 18.50 | 2,083,663 / 2,083,777 |
+| 3.14.10 source, matching | 34,907 / 131,865 | 8,042,802 / 292,290 | 20.19 / 20.53 | 2,243,829 / 2,243,956 |
+| 3.11.15 wheel, approved | 32,951 / 120,969 | 7,357,935 / 113,283 | 19.46 / 19.99 | 2,083,664 / 2,083,778 |
+| 3.11.15 wheel, matching | 34,907 / 131,865 | 8,044,034 / 292,391 | 21.23 / 20.12 | 2,243,829 / 2,243,956 |
+
+Timings include exact replay and both formats. Matching model
+construction took 6.84 seconds on source and 6.94 seconds on the wheel.
+Suite peak RSS at the matching workload was 176,920 KiB on source and
+171,280 KiB on the wheel. Fixture bytes and timing can vary with capture
+bindings and the test environment. The fixed-input comparison checks
+exact byte equality.
+
 ## Changed files
 
 | Files | Role |
@@ -377,3 +503,7 @@ Unicode, HTML and PDF active content and blocked resource loads.
 | `src/linvest/cli.py`, `src/linvest/replay.py` | Case-local CLI and atomic format-set publication using the existing derived publisher. |
 | `tests/test_report.py`, `tests/fixtures/report-m13-golden.json` | Report admission, rendering, compatibility and adversarial qualification vectors. |
 | `docs/M13_Investigation_Reporting.md`, `docs/MASTER_BLUEPRINT.md`, `PROJECT_STATUS.md` | Reporting contract, authority and qualification status. |
+
+The M13-R1 working-tree changes are limited to `src/linvest/report.py`,
+`src/linvest/report_markdown.py`, `tests/test_report.py`, this
+specification and `PROJECT_STATUS.md`.

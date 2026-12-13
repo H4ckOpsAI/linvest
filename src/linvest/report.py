@@ -109,7 +109,7 @@ def _construct(
     parser_ids = sorted({s.parser_id for s in index.sources if s.parser_id is not None})
     budget.rows(
         len(manifest["artifacts"])
-        + len(manifest["attempts"])
+        + len(manifest["plan"])
         + len(parser_ids)
         + len(payload["registry"]["rules"])
     )

@@ -2,9 +2,10 @@
 
 **Checkpoints 1 and 2 and M11-A through M11-C, including their approved
 corrections, are complete on main at `0b097ad`.** The maintainer authorized
-M13 at that baseline. Report 1.0, its restricted JSON and Markdown renderers
-and the public generation and validation workflow are implemented in the
-working tree. M13 qualification and maintainer review are tracked below.
+M13 at that baseline. The maintainer accepted the Report 1.0 architecture
+in principle and authorized M13-R1 on `review/m13-investigation-reporting`
+at `79b51df`. The working tree contains the focused Markdown fallback and
+collector inventory accounting corrections.
 
 ## Recovery baseline and completed milestones
 
@@ -35,7 +36,7 @@ Estimates are focused engineer-days for one experienced contributor with access 
 | 3 · M11-A admission and identities | 10 | Exact replay of live normalized 1.3, immutable capture-scoped indexes, coverage inputs, deterministic publication and adversarial validation. | Approved at `4fbadbf` |
 | 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | Approved at `9c9c3c0` |
 | 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Approved at `0b097ad` |
-| 3 · M13 investigation reports | 11-C | Exact-replay JSON and Markdown with evidence citations, scope limitations, preserved outcomes and bounded, private publication. | Implemented and locally qualified, pending review |
+| 3 · M13 investigation reports | 11-C | Exact-replay JSON and Markdown with evidence citations, scope limitations, preserved outcomes and bounded, private publication. | M13-R1 locally qualified, pending review |
 | 3 · M14 qualification | Start at 05-B; gate after 13 | Golden replay, tamper and hostile-input suites, egress tests and named full VM matrix. Measure runtime, memory, disk use, coverage and baseline/seeded detection outcomes under a documented profile. | 5–8 |
 | 3 · M15 reproducible installation and MVP release | 13, 14 | License, README, build/install instructions, verified offline x86-64 artifact, checksums, vulnerability reporting and contribution workflow. Rebuild in clean environments and install on fresh VMs without target compilation. **Deterministic MVP gate.** | 3–6 |
 | 4 · M12 optional AI interpretation | 11-C, 13 | Opt-in findings-only local adapter with injection, fabricated citation, tool denial, privacy and failure tests. Deterministic reporting works independently. External adapters require a separate disclosure design. | 4–8 |
@@ -1003,9 +1004,8 @@ input immutability and reference replay passed.
 
 ## Next actionable task
 
-Maintainer review of M11-C-R1. M13 consumes the validated detection product
-for report presentation. M14 retains the
-target matrix, stalled-I/O, concurrency and dense normalization timing gates.
+Maintainer disposition of M13-R1. M14 retains the target matrix, stalled
+I/O, storage, concurrency and dense normalization timing gates.
 
 ### M13 implementation and qualification
 
@@ -1017,10 +1017,10 @@ case-local report byte for byte. Findings, evaluation outcomes, coverage
 gaps and factored candidate groups retain their admitted meanings.
 [Report contract and qualification](docs/M13_Investigation_Reporting.md)
 
-The review baseline is clean `main` at `0b097ad` with all 973 baseline
-test IDs retained. The working tree adds six report regressions covering
-controlled benign and seeded cases, hostile presentation and unavailable
-coverage, atomic failure and retry, and the two approved dense workloads.
+M13 began on clean `main` at `0b097ad` and retained all 973 M11-C-R1
+test IDs. It added six report regressions covering controlled benign and
+seeded cases, hostile presentation and unavailable coverage, atomic
+failure and retry, and the two approved dense workloads.
 
 The fixed mixed synthetic case preserved the historical normalized,
 investigation, correlation and detection bytes and produced identical
@@ -1046,3 +1046,30 @@ modes and the named distribution matrix. M12 requires a separately
 qualified local findings-only adapter. M16 requires independently
 qualified offline presentation and content-handling controls for HTML
 and PDF. Both consume validated Report 1.0 semantics.
+
+### M13-R1 reporting boundaries
+
+The review baseline was clean `review/m13-investigation-reporting` at
+`79b51df`, with approved main at `0b097ad`. The renderer's empty-position
+fallback now conforms to the renderer's ASCII output boundary. Current
+admitted findings always have scopes, and matched factored groups always
+have eligibility references. Empty populations remain visible through
+the evaluation outcome and coverage sections.
+
+The inventory model now charges each materialized planned collector.
+The recovered interruption fixture retained three planned collectors and
+two attempts. Its unattempted network scopes remained unknown, with
+requested selectors and no attempt, observation or artifact. The complete
+control and recovered capture both reproduced the zero-finding detection
+inventory and enforced the model record boundary. The focused cases
+preserve the existing resource ceilings.
+[Reporting boundary specification](docs/M13_Investigation_Reporting.md#m13-r1-boundary-corrections)
+
+| M13-R1 qualification | Observed result |
+| --- | --- |
+| Complete sequential suites | CPython 3.14.10 source passed 982 in 838.41 seconds and CPython 3.11.15 isolated wheel passed 982 in 861.93 seconds. Both had zero skips. All 979 baseline test IDs were preserved. |
+| Approved and matching report workloads | Both retained their baseline record and reference counts. The matching workload retained 327,680 socket alternatives in 128 groups with zero expansion. Both formats generated in 20.19 seconds on source and 21.23 seconds on the wheel, including replay. |
+| Static, offline packaging and canonical gates | Ruff, strict mypy, 11 installed schemas, eight frozen checksums, 62 package members, the offline lock/build/reinstall and exact historical product comparisons passed. The fixed synthetic reports matched the M13 baseline on both runtimes. |
+| Report review and publication | The benign and seeded Markdown retained scoped findings and both sides of each contradiction. Format selection, hostile display, zero findings, withheld populations and atomic publication and cleanup passed. |
+
+Local qualification used Kali x86-64 and ext4.
