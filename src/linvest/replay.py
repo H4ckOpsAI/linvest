@@ -101,9 +101,11 @@ def publish(
 ) -> Replay:
     """Publish one installed derived document into a fresh private analysis directory."""
     aid = result.analysis_id
-    prefix = {"analysis.json": "analysis", "normalized.json": "normalized"}.get(
-        filename
-    )
+    prefix = {
+        "analysis.json": "analysis",
+        "normalized.json": "normalized",
+        "investigation.json": "investigation",
+    }.get(filename)
     require(
         prefix is not None
         and re.fullmatch(f"{prefix}-[a-f0-9]{{32}}", aid) is not None,

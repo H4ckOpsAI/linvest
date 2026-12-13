@@ -530,6 +530,20 @@ def normalize(
         # Automatic synthetic normalization keeps the historical v1.0
         # policy and the work already charged under original admission.
         budget = input_budget
+    wire, payload, _, _ = _regenerate(snapshot, budget, version)
+    result = Replay(
+        "normalized-" + storage.token(),
+        snapshot.manifest_sha256,
+        "normalized",
+        payload["capture_state"],
+    )
+    return publish(case, result, "normalized.json", wire, budget)
+
+
+def _regenerate(
+    snapshot: Snapshot, budget: Budget, version: str
+) -> tuple[bytes, Document, str, tuple[SourceView, ...]]:
+    """Produce and validate the exact installed document without publishing."""
     manifest = decode(snapshot.manifest_bytes, budget.phase())
     sources = _sources(snapshot, manifest, budget.phase(), version)
     failures: ProjectionFailures = {}
@@ -557,13 +571,7 @@ def normalize(
     validate_payload(
         payload, snapshot, manifest, parsers, sources, validation, failures
     )
-    result = Replay(
-        "normalized-" + storage.token(),
-        snapshot.manifest_sha256,
-        "normalized",
-        payload["capture_state"],
-    )
-    return publish(case, result, "normalized.json", wire, budget)
+    return wire, payload, digest, sources
 
 
 def _wire(payload: Document, budget: Budget) -> tuple[bytes, str]:

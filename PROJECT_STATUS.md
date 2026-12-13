@@ -1,11 +1,10 @@
 # Linvest project status
 
-**M01–M09, M10-A, M10-B1, M10-B2 and M10-B3 including their approved
-corrections are complete on main at `84d7084`.** The baseline passed
-858 cases on CPython 3.14.10 source and CPython 3.11.15 installed wheel,
-with zero skips. The maintainer authorized M10-C on that revision. The
-working tree implements normalized 1.3 for system configuration and
-authentication evidence, with qualification recorded below.
+**Checkpoints 1 and 2 through M10-C-R1 are approved on main at
+`e992fb6`.** The clean starting revision had 901 passing cases on
+CPython 3.14.10 source and 3.11.15 installed wheel. The maintainer
+authorized M11-A only. The working tree adds investigation 1.0
+admission and scoped identity indexes. Review is pending.
 
 ## Recovery baseline and completed milestones
 
@@ -33,14 +32,13 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | Checkpoint / milestone | Depends on | Deliverable and acceptance gate | Estimate |
 |---|---|---|---:|
-| 2 · M10-B2 host, process and namespace parsers | 10-B1 | Typed volatile observations with exact lexical support, scoped identity components, preserved races and qualified mixed-inventory workloads. | Approved |
-| 2 · M10-B3 socket and descriptor parsers | 10-B2 | Normalize installed socket tables and selected descriptor observations with exact provenance and measured dense mixed workloads. | Approved |
-| 2 · M10-C system and authentication parsers | 10-B3 | Expand account, privilege, scheduling, unit, SSH and log grammars. Validate exact provenance, projection completeness, combined capacity and historical regeneration. | Qualified, pending review |
-| 3 · M11 correlation and detection | 10 | Versioned built-in rules, coverage predicates, reproducible joins and evidence-linked findings. Detect each seeded case and withhold evaluations where required inputs are missing. | 4–6 |
-| 3 · M13 investigation reports | 11 | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
+| 3 · M11-A admission and identities | 10 | Exact replay of live normalized 1.3, immutable capture-scoped indexes, coverage inputs, deterministic publication and adversarial validation. | Pending review |
+| 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | Pending authorization |
+| 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Pending authorization |
+| 3 · M13 investigation reports | 11-C | JSON and Markdown including source citations, limitations, severity rationale and evidence-linked analyst investigation and remediation guidance. Validate safe rendering and empty/partial results. | 2–4 |
 | 3 · M14 qualification | Start at 05-B; gate after 13 | Golden replay, tamper and hostile-input suites, egress tests and named full VM matrix. Measure runtime, memory, disk use, coverage and baseline/seeded detection outcomes under a documented profile. | 5–8 |
 | 3 · M15 reproducible installation and MVP release | 13, 14 | License, README, build/install instructions, verified offline x86-64 artifact, checksums, vulnerability reporting and contribution workflow. Rebuild in clean environments and install on fresh VMs without target compilation. **Deterministic MVP gate.** | 3–6 |
-| 4 · M12 optional AI interpretation | 11, 13 | Opt-in findings-only local adapter with injection, fabricated citation, tool denial, privacy and failure tests. Deterministic reporting works independently. External adapters require a separate disclosure design. | 4–8 |
+| 4 · M12 optional AI interpretation | 11-C, 13 | Opt-in findings-only local adapter with injection, fabricated citation, tool denial, privacy and failure tests. Deterministic reporting works independently. External adapters require a separate disclosure design. | 4–8 |
 | 4 · M16 coverage and professional reports | 10, 11, 13 | Publish a capability matrix for every Day 03 domain, broaden collectors and rules with fixtures and negative controls, add offline safe HTML and PDF renderers. Each report preserves evidence links and human remediation guidance. | 15–30 |
 | 4 · M17 competitive analysis and differentiation | 14–16 | Compare named, versioned alternatives on appropriate shared tasks using the same documented images, scenarios and access. Publish time to evidence-linked finding, traceable findings, coverage gaps surfaced, runtime, resource use, seeded detections and baseline false alerts with denominators. Identify gaps and measurable advantages from results. | 4–7 |
 | 4 · M18 flagship release qualification | 12, 15–17 | Repeat performance/detection benchmarks on the expanded matrix. Complete independent security audit, track fixes and retests, verify reproducible installation and offline reports, publish user/operator/developer docs and contribution and disclosure workflows. **Flagship gate.** | 7–15 plus external review |
@@ -53,7 +51,7 @@ Later scope includes external plugin trust, stronger worker confinement, custody
 |---|---|---|
 | Storage qualification beyond M07 | Storage maintainer · M14 | Local ext4 synthetic runs exercised no-replace rename, synchronization and process death. Qualify sustained fault conditions, real quota exhaustion, power interruption, device caches and target images separately. |
 | Broader worker containment qualification | Collector maintainer · M14 | M08 exercises unprivileged, trusted same-group workers. Stronger confinement and qualification across distributions require separate work. |
-| Rule grammar, time skew and identity joins | Detection maintainers · M10–11 | Use curated deterministic rules and conservative joins. The M06 CLI fixes JSON configuration version 1 and stable exit codes. Any additional configuration format requires its own bounded grammar. |
+| Rule grammar, time skew and identity joins | Detection maintainers · M11-B/C | Use curated deterministic rules and conservative joins. The M06 CLI fixes JSON configuration version 1 and stable exit codes. Any additional configuration format requires its own bounded grammar. |
 | License, reproducible build toolchain, qualification images and benchmark hardware | Release maintainer · M14–15 | Pin dated images and dependencies and publish build and measurement inputs. License selection blocks distribution. |
 | AI field policy and model choice, HTML/PDF renderer, custody and export design | Security and reporting maintainers · M12, M16 or before feature release | Test prompt injection, unsupported claims and disclosure boundaries. Select a local offline renderer and audit its resource-loading behavior. External signed custody and encrypted export remain unscheduled. |
 
@@ -731,7 +729,60 @@ the mixed case. The matched dense 1.3 product stayed byte-identical at
 derived and original ceilings are the established policies. Effective
 configuration and correlation remain downstream work.
 
+## M11-A investigation admission and identity
+
+The [contract and qualification](docs/M11A_Investigation_Contracts_Identity.md)
+cover the Python producer and validator. Original verification,
+normalized regeneration and analysis 1.0 retain their approved interfaces.
+The new consumer admits exact replay only and preserves sample conflicts,
+missing fields, source intervals and separate coverage axes. No live
+relationships or evaluations have been produced.
+
+### M11-A verification
+
+Kali 2026.4 x86-64, Linux 7.2.15+kali-amd64, private ext4 test parent.
+All 901 baseline test IDs were retained with 12 new cases, including
+parameterized limits and loops over 19 normalized and 14 investigation
+mutations. CPython 3.14.10 source passed 913 tests in 542.21 s with
+zero skips. The full isolated CPython 3.11.15 installed-wheel suite
+passed 913 in 438.07 s with zero skips when run separately. The
+first wheel run overlapped the source suite, passed 912 and
+exceeded the unchanged normalization deadline in the historical dense
+1.3 schema traversal. The separate rerun of that case took 8.030 s.
+
+The new dense investigation workload used 710,922 replay units and
+158,440 investigation units, 4,078 index records and 30,575 references.
+End-to-end investigation took 7.340 s on source and 8.889 s on the
+separate wheel run. These fixture results provide no guarantee for
+every verified original. No ceilings changed on the historical path.
+
+* Ran `python -m pytest -q -s --tb=short -ra` on source and
+  `python -I -m pytest -o pythonpath= -q -s --tb=short -ra` with the
+  isolated installed wheel and `LINVEST_TEST_EXT_PARENT` set.
+* Ruff lint, format and source security rules, strict mypy, eight
+  installed schema checks, eight frozen SHA-256 checks and independent
+  compact sorted jq comparisons passed. Offline uv lock, locked source
+  sync and dependency checks passed. Both environments matched all
+  21 applicable package versions. Before qualification, an offline
+  interpreter switch replaced the project virtual environment and hit
+  a cache miss. Restoring CPython 3.14.10 used locked package downloads.
+  Wheel testing used a separate copy of the qualified 3.11 environment.
+  The offline build used setuptools 80.9.0
+  with `uv build --wheel --offline --no-build-isolation`. Offline wheel
+  reinstall and all 47 package member comparisons passed. Wheel SHA-256
+  `90d5df823117d7eac31279f0cc01565af91d868e12c62f600ddf18b5c8b1cfc2`.
+* A fixed synthetic mixed capture reproduced normalized 1.0–1.3
+  byte for byte against `e992fb6`. Python audit hooks denied process
+  and socket creation during verification, analysis validation, replay,
+  normalization and investigation. Both runtimes agreed on the index.
+  An independent file comparison resolved 307 frame, metadata, record,
+  field, context and diagnostic citations across 10 artifacts. Input
+  contents and metadata were preserved. Storage probes included changed
+  pins, path replacement, links, interrupted writes and durability errors.
+
 ## Next actionable task
 
-Maintainer review of the qualified M10-C-R1 correction. M11 requires
-separate maintainer authorization.
+Maintainer review of M11-A. Before M11-B implementation, authorize the
+relationship contract, dependency semantics and measured aggregate budget.
+M14 retains the dense normalized 1.3 timing investigation under the
+existing ten-second cooperative ceiling.

@@ -123,6 +123,7 @@ def read_regular(
     *,
     length: int | None = None,
     retain: bool = True,
+    private: bool = False,
     consume: Callable[[bytes], None] | None = None,
 ) -> tuple[bytes, str]:
     """Pin type without activating a device. Reopen only that pinned inode."""
@@ -130,6 +131,12 @@ def read_regular(
     try:
         before = _stamp(pin)
         require(stat.S_ISREG(before.mode) and before.links == 1, "filesystem.file_type")
+        if private:
+            require(
+                before.mode == stat.S_IFREG | 0o600
+                and os.fstat(pin).st_uid == os.geteuid(),
+                "storage.private",
+            )
         size = before.size
         if length is None:
             require(size <= budget.limits.metadata_bytes, "limit.metadata")

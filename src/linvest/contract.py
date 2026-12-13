@@ -23,6 +23,7 @@ Schema = Literal[
     "normalized-1.1",
     "normalized-1.2",
     "normalized-1.3",
+    "investigation",
 ]
 
 

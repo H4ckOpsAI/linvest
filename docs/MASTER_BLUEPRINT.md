@@ -191,3 +191,25 @@ coverage remains independent of interpretation. Original verification keeps
 its installed limits. Effective policy, cross-source identity, correlation
 and detection remain downstream. Implementation and qualification are
 subject to maintainer review. [System parser contract](M10C_System_Authentication_Parsers.md)
+
+### M11-A trusted investigation inputs under D01, D02, D04 and D06–D08
+
+The maintainer approved Checkpoints 1 and 2 through M10-C-R1 at
+`e992fb6` and authorized M11-A only. The installed investigation 1.0
+index consumes live normalized 1.3 by exact canonical replay against a
+freshly verified original. The operator selects processing limits.
+Parser execution failures and contract faults block admission. A second
+bounded stage indexes the immutable samples and publishes separately.
+A supplied index also needs exact regeneration. Authentication of the
+manifest remains an independent custody decision.
+
+Analysis 1.0 requires a correlator and ruleset and cannot express this
+pre-correlation index faithfully. The additive format preserves that
+contract, historical CLI semantics and all earlier regeneration paths.
+Only the Python producer and validator expose this stage. Process groups
+describe one selected directory per artifact. Their consistency state
+does not establish atomicity. Relationship, contradiction, evaluation
+and finding collections are closed empty in this version. Opening them
+requires versioned downstream contracts and separate authorization.
+No accepted decision changes. Implementation review is pending.
+[Investigation contract and qualification](M11A_Investigation_Contracts_Identity.md)
