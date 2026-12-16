@@ -1121,3 +1121,33 @@ review should verify fixture provenance, historical pin authority, raw
 frame and reference checks, source and wheel isolation, and the scope of
 the immutability assertions. Formal M14-A acceptance awaits that review
 and the VM run. M14-B through M14-F remain deferred pending authorization.
+
+### M14-A-R1 review corrections
+
+R1 started from clean `review/m14a-historical-replay` at
+`cd7754822f9fd4f5d9a7c29c3ad27b93ef4873c2`, matching the local
+`origin/review/m14a-historical-replay` ref. Local `main` was at
+`cb55888`. The changes are limited to the qualification test, specification
+and this status record.
+
+| Finding | Disposition and local evidence |
+| --- | --- |
+| R1-01 | All 2,519 raw-reference occurrences retain the bounds check. Normalized 1.3 and downstream indexes now have independent checks for frame and payload spans, filesystem and parent bindings, observation and diagnostic source association, and evidence roles linked to exact spans. Literal semantic checks cover the seven contradiction pairs, four representative rules and the factored socket group. |
+| R1-02 | Both pytest processes asserted and recorded their actual import origins, interpreter paths and environment prefixes. An otherwise isolated wheel test with a deliberately preloaded checkout package was rejected by the installed-origin assertion. All 62 wheel, installed and checkout package members matched, using the wheel recorded above. |
+| R1-03 | The eight per-product counts and the aggregate 2,519 occurrences are exact assertions. Both lanes also asserted the same 87 distinct observation IDs in normalized 1.3 and the report observation index. There was no counting discrepancy. |
+
+| Lane | Interpreter and import origin | Focused result |
+| --- | --- | --- |
+| Source | CPython 3.14.10, `/home/kali/linvest/.venv/bin/python` resolving to `/usr/bin/python3.14`. Linvest loaded from `/home/kali/linvest/src/linvest/__init__.py`. | 3 passed in 6.78 s |
+| Installed wheel | CPython 3.11.15, `/tmp/linvest-m14a-py311/bin/python` resolving to the uv-managed 3.11.15 interpreter. Linvest loaded from `/tmp/linvest-m14a-py311/lib/python3.11/site-packages/linvest/__init__.py`. | 3 passed in 7.21 s |
+
+Both runs used the local private ext4 test parent and the explicitly
+selected lane commands in the [specification](docs/M14A_Historical_Replay.md).
+Both passed with zero skips and all nine historical pins. Ruff lint and
+format on the test, the source-only Ruff security gate and
+`git diff --check` passed. The frozen corpus, pinned historical outputs,
+production source and dependency declarations were verified unchanged.
+
+The approved disposable Kali VM run remains blocked pending availability.
+R1 corrections are ready for independent review. Formal M14-A acceptance
+remains pending that review and the VM run.

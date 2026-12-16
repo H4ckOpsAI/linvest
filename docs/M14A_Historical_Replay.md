@@ -61,21 +61,51 @@ expectations are both required for acceptance.
    JSON bytes and payload identifiers, and verify the manifest and derived
    digest chain. Compare the selected fixed bytes across lanes using the
    common historical SHA-256 pins.
-5. Independently walk raw-reference records and slice original bytes by
-   artifact ID. Parse the frozen M09-B/C frame lengths with a separate
-   header walk, check source containment, support roles, exact display
-   excerpts and positive support for findings and resolved endpoints.
-   Compare the literal bytes and roles on both sides of all seven
-   contradictions and representative rule citations. Preserve all 16
-   descriptor members and the one table member as one ambiguous group with
-   16 logical alternatives and zero expanded pairs. Check eight complete
-   and six partial scopes against the manifest, and retain the controlled
+5. Traverse all raw byte-reference occurrences in the eight mixed JSON
+   products, checking artifact identity and bounds. Independently walk
+   M09-B/C frame headers and check normalized 1.3 source payload spans,
+   filesystem metadata and parent member references against the wire.
+   Bind the investigation and report source frames to that inventory.
+   Check normalized 1.3 observation, field and diagnostic references and
+   report observation, context and evidence references against their
+   sources. Check evidence role links to the referenced observation,
+   field or source span, exact report excerpts and positive finding and
+   endpoint support. These checks establish structural association.
+   Semantic checks use literal bytes and roles for both sides of all seven
+   contradictions, four representative rules and the factored socket group.
+   Preserve its 16 descriptor members and one table member as one ambiguous
+   group with 16 logical alternatives and zero expanded pairs. Check eight
+   complete and six partial scopes against the manifest, and retain the
    report's 18 matches, seven scoped negatives and 23 withheld evaluations.
 6. Preserve original and existing derived files across the workflow.
    Compare exact contents, inode, mode, atime and mtime with no-atime reads.
    Verify that validation creates no extra product. Report the actual
    runtime, mount, commands and results. The VM run and Guardian review
    are required before formal acceptance.
+
+### Reference inventory
+
+| Mixed JSON product | Raw byte-reference occurrences |
+| --- | ---: |
+| Normalized 1.0 | 127 |
+| Normalized 1.1 | 276 |
+| Normalized 1.2 | 321 |
+| Normalized 1.3 | 649 |
+| Investigation 1.0 | 97 |
+| Correlation 1.0 | 221 |
+| Detection 1.0 | 87 |
+| Report 1.0 JSON | 741 |
+| **Total** | **2,519** |
+
+An occurrence is one JSON object with exactly `artifact_id`, `offset`
+and `length`, including repeated references within and across products.
+The total covers the mixed JSON products and excludes Markdown labels and
+the separate historical complete and incomplete cases. The earlier
+normalized versions are checked for traversal, bounds and pinned bytes.
+The deeper source and role checks use normalized 1.3 and the downstream
+indexes. The 87 distinct normalized 1.3 observation IDs also appear in
+the report observation index. They are a separate inventory from raw
+reference occurrences.
 
 ## Reproduction
 
@@ -84,15 +114,25 @@ Use an existing owner-only ext4 directory outside the checkout as
 Run the source and wheel suites sequentially. Use the offline lock and a
 known compatible Python 3.11 environment, and install the wheel without
 dependency resolution into a separate environment. Preserve the wheel hash.
+Set `repo` to the absolute checkout path and `wheel_python` to the absolute
+virtual-environment executable used for installation. The explicit lane
+checks run in the pytest process and record the interpreter, resolved
+executable, environment prefix and Linvest import path. The wheel lane
+requires isolated mode, an empty pytest source path, an external working
+directory, and an import that matches the selected environment's installed
+distribution. Ordinary regression runs may omit the lane variables.
 
 ```sh
 uv build --offline --no-build-isolation --python .venv/bin/python --wheel --out-dir "$wheel_dir"
 uv pip install --offline --no-deps --reinstall --python "$wheel_python" "$wheel_file"
 uv pip check --offline --python "$wheel_python"
 
-LINVEST_TEST_EXT_PARENT="$ext4_parent" .venv/bin/python -m pytest -q -ra tests/test_m14a.py
+source_python="$repo/.venv/bin/python"
+LINVEST_M14A_LANE=source LINVEST_M14A_PYTHON="$source_python" \
+  LINVEST_TEST_EXT_PARENT="$ext4_parent" "$source_python" -m pytest -q -ra -rP tests/test_m14a.py
 (cd /tmp && env -u PYTHONPATH LINVEST_TEST_EXT_PARENT="$ext4_parent" \
-  "$wheel_python" -I -m pytest -o pythonpath= -q -ra "$repo/tests/test_m14a.py")
+  LINVEST_M14A_LANE=wheel LINVEST_M14A_PYTHON="$wheel_python" \
+  "$wheel_python" -I -m pytest -o pythonpath= -q -ra -rP "$repo/tests/test_m14a.py")
 (cd "$repo/tests/fixtures" && sha256sum -c SHA256SUMS)
 ```
 
@@ -107,6 +147,22 @@ read-only Git operations. A pin mismatch requires investigation and
 maintainer disposition before any expectation changes.
 
 See [project status](../PROJECT_STATUS.md) for the actual run record.
+
+## R1 review disposition
+
+- R1-01 added independent frame and filesystem span checks, source and
+  observation index joins, and role-to-span assertions. Literal semantic
+  checks remain scoped to the cases listed in the acceptance criteria.
+- R1-02 added an explicit import provenance check in each qualification
+  lane. A negative control that preloaded the checkout package in the
+  isolated wheel interpreter failed at the installed import-path check.
+- R1-03 promoted the inventory to exact per-product, aggregate, and
+  observation ID assertions. Both lanes reproduced 2,519 occurrences.
+
+The R1 runs are local prequalification. The approved disposable Kali VM
+run and independent review of the corrections remain open.
+
+## Existing targeted regressions
 
 The recorded focused run added the following existing pytest nodes to
 `tests/test_m14a.py` in each lane. The selections include their normal

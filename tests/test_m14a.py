@@ -3,8 +3,13 @@
 import hashlib
 import json
 import os
+import platform
 import shutil
+import sys
+import sysconfig
 from collections import Counter
+from importlib.metadata import distribution
+from pathlib import Path
 from struct import Struct
 
 import pytest
@@ -13,6 +18,7 @@ from test_investigation import product
 from test_persistence import opened
 from test_report import encode, stamps
 
+import linvest
 from linvest import cli, correlation, detection, investigation
 
 CORPUS = FIXTURES / "m14a-mixed"
@@ -20,6 +26,55 @@ REFERENCE = FIXTURES / "bundle-demo"
 BUNDLE = "bundle-" + "a" * 32
 MIXED_MANIFEST = "af5b0bc41a81e3f5e2e552afa90839849805ba541484eeb87a7c3cfc04cb5de0"
 REFERENCE_MANIFEST = "3919b713b4439581a219e140b3be60a1dd7541582e5b1021085a9eb100b73ab1"
+REFERENCE_OCCURRENCES = {
+    "normalized-1.0": 127,
+    "normalized-1.1": 276,
+    "normalized-1.2": 321,
+    "normalized-1.3": 649,
+    "investigation-1.0": 97,
+    "correlation-1.0": 221,
+    "detection-1.0": 87,
+    "report-1.0-json": 741,
+}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def qualification_import(request):
+    """Check the actual in-process import against an explicitly selected lane."""
+    lane = os.environ.get("LINVEST_M14A_LANE")
+    selected = os.environ.get("LINVEST_M14A_PYTHON")
+    executable = Path(sys.executable)
+    prefix = Path(sys.prefix).resolve()
+    origin = Path(linvest.__file__).resolve()
+    repo = Path(__file__).resolve().parents[1]
+    print(
+        f"M14-A lane={lane or 'regression'} "
+        f"interpreter={platform.python_implementation()} {platform.python_version()} "
+        f"executable={executable} target={executable.resolve()} "
+        f"prefix={prefix} linvest={origin}"
+    )
+    if lane is None:
+        assert selected is None
+        return
+    assert selected and Path(selected).is_absolute()
+    assert executable == Path(selected)
+    assert prefix == Path(selected).parent.parent.resolve()
+    assert prefix != Path(sys.base_prefix).resolve()
+    if lane == "source":
+        assert origin == repo / "src/linvest/__init__.py"
+    else:
+        assert lane == "wheel"
+        assert sys.flags.isolated and "PYTHONPATH" not in os.environ
+        assert not Path.cwd().resolve().is_relative_to(repo)
+        assert not request.config.getini("pythonpath")
+        assert repo / "src" not in {Path(entry).resolve() for entry in sys.path}
+        purelib = Path(sysconfig.get_path("purelib")).resolve()
+        assert purelib.is_relative_to(prefix)
+        assert origin == purelib / "linvest/__init__.py"
+        assert (
+            origin
+            == distribution("linvest").locate_file("linvest/__init__.py").resolve()
+        )
 
 
 def sha(data):
@@ -208,6 +263,82 @@ def raw_refs(value):
             yield from raw_refs(child)
 
 
+def audit_filesystem_source(source, frame, start, parent_index, sources, raw_slice):
+    """Bind filesystem payload and metadata spans to the wire layout in M09-C."""
+    metadata = Struct(">HQQ")
+    stamp = Struct(">QQIIIIQqq")
+    fs = source["filesystem"]
+
+    def extent(offset, length):
+        return {"artifact_id": frame["artifact_id"], "offset": offset, "length": length}
+
+    assert fs["header_ref"] == extent(start, metadata.size)
+    name_bytes, file_offset, open_size = metadata.unpack(
+        raw_slice(fs["header_ref"], frame=frame)
+    )
+    assert (name_bytes, file_offset, open_size) == (
+        source["name_bytes"],
+        int(source["file_offset"]),
+        int(source["open_size"]),
+    )
+    name_start = start + metadata.size
+    for key in ("before", "after"):
+        ref = extent(name_start, stamp.size)
+        raw = raw_slice(ref, frame=frame)
+        if fs[key] is None:
+            assert not any(raw)
+        else:
+            assert any(raw)
+            assert fs[key]["raw_ref"] == ref
+        name_start += stamp.size
+    member = fs["member"]
+    if member is None:
+        assert name_bytes == 0
+    else:
+        assert member["raw_ref"] == extent(name_start, name_bytes)
+        name = raw_slice(member["raw_ref"], frame=frame)
+        assert member["encoding"] == "utf-8" and name.decode("utf-8") == member["value"]
+    if source["parent_metadata_offset"] is None:
+        assert parent_index is None and fs["parent_member_ref"] is None
+    else:
+        assert 0 <= parent_index < len(sources)
+        parent = sources[parent_index]
+        assert parent["metadata_offset"] == source["parent_metadata_offset"]
+        assert parent["payload"]["artifact_id"] == frame["artifact_id"]
+        if fs["parent_member_ref"] is not None:
+            ref = fs["parent_member_ref"]
+            assert member is not None
+            assert raw_slice(ref, frame=parent["payload"]) == name
+            length = raw_slice(extent(ref["offset"] - 2, 2), frame=parent["payload"])
+            assert int.from_bytes(length, "big") == len(name)
+    return name_start + name_bytes
+
+
+def audit_source_role(row, sources, observations):
+    """Check source-only role links in the fixed correlation inventory."""
+    source = sources[row["source"]]
+    role, ref = row["role"], row["raw_ref"]
+    if role == "frame":
+        assert ref == source["frame_ref"]
+    elif role == "filesystem_member":
+        assert ref == source["filesystem"]["member"]["raw_ref"]
+    elif role == "parent_inventory_member":
+        assert any(
+            child["parent"] == row["source"]
+            and child["filesystem"]["parent_member_ref"] == ref
+            for child in sources
+            if child.get("filesystem") is not None
+        )
+    else:
+        assert role == "ssh_match_context"
+        assert any(
+            obs["source"] == row["source"]
+            and obs["kind"] == "ssh.declaration"
+            and obs["context_ref"] == ref
+            for obs in observations.values()
+        )
+
+
 def audit_evidence(root, documents):
     inputs = stamps(root)
     manifest = json.loads(inputs[root / "manifest.json"][0])
@@ -241,6 +372,8 @@ def audit_evidence(root, documents):
         for ref in raw_refs(document):
             raw_slice(ref)
             counts[label] += 1
+    assert counts == REFERENCE_OCCURRENCES, dict(counts)
+    assert sum(counts.values()) == 2519
 
     normal = documents["normalized-1.3"]["payload"]
     identity = documents["investigation-1.0"]
@@ -306,30 +439,88 @@ def audit_evidence(root, documents):
     )
 
     observations = {row["observation_id"]: row for row in normal["observations"]}
+    assert len(observations) == len(normal["observations"]) == 87
+    report_observations = {
+        row["observation_id"]: row for row in indexes["observations"]
+    }
+    assert len(report_observations) == len(indexes["observations"]) == 87
+    assert report_observations.keys() == observations.keys()
     # M09-B and M09-C specify the same 39-byte frame header for both magics.
     # Walk the frozen objects independently of Linvest framing and resolution.
     header = Struct(">HBI4Q")
-    frame_lengths = {}
+    frame_headers = {}
     for artifact_id, blob in blobs.items():
         assert blob[:8] in (b"LINVOBS\x01", b"LINVSYS\x01")
         offset = 8
         while offset < len(blob):
-            name_bytes, _, payload_bytes, *_ = header.unpack_from(blob, offset)
+            name_bytes, _, payload_bytes, *interval = header.unpack_from(blob, offset)
             size = header.size + name_bytes + payload_bytes
-            frame_lengths[artifact_id, offset] = size
+            name_start = offset + header.size
+            payload_start = name_start + name_bytes
+            name = blob[name_start:payload_start].decode("ascii")
+            frame_headers[artifact_id, offset] = (size, name, payload_start, interval)
             offset += size
         assert offset == len(blob)
     frames = [row["frame_ref"] for row in indexes["sources"]]
-    for source, frame in zip(normal["sources"], frames, strict=True):
-        assert frame["length"] == frame_lengths[frame["artifact_id"], frame["offset"]]
+    assert frames == [row["frame"] for row in identity["payload"]["sources"]]
+    for position, (source, frame) in enumerate(
+        zip(normal["sources"], frames, strict=True)
+    ):
+        artifact_id = frame["artifact_id"]
+        size, name, payload_start, interval = frame_headers[
+            artifact_id, frame["offset"]
+        ]
+        assert frame["length"] == size
+        assert source["interval"] == interval
         if "frame_ref" in source:
             assert source["frame_ref"] == frame
         else:
             assert source["metadata_offset"] == frame["offset"]
+        audited_source = indexes["sources"][position]
+        fs = source.get("filesystem")
+        assert audited_source.get("filesystem") == fs
+        if fs is None:
+            assert source["name"] == name
+        else:
+            assert source["metadata_offset"] == payload_start
+            payload_start = audit_filesystem_source(
+                source,
+                frame,
+                payload_start,
+                audited_source["parent"],
+                normal["sources"],
+                raw_slice,
+            )
+        assert source["payload"] == {
+            "artifact_id": artifact_id,
+            "offset": payload_start,
+            "length": frame["offset"] + size - payload_start,
+        }
+        assert audited_source["payload"] == (
+            source["payload"] if source["payload"]["length"] else None
+        )
         raw_slice(source["payload"], frame=frame)
+    for position, rows in enumerate(indexes["sources"]):
+        expected_diagnostics = [
+            {"reason": row["reason"], "raw_ref": row["raw_ref"]}
+            for row in normal["diagnostics"]
+            if row["source_index"] == position
+        ]
+        assert rows["diagnostics"] == expected_diagnostics
+        for row in expected_diagnostics:
+            if row["raw_ref"] is not None:
+                raw_slice(row["raw_ref"], frame=frames[position])
     for row in normal["observations"]:
         frame = frames[row["source_index"]]
         assert raw_slice(row["raw_ref"], frame=frame)
+        presented = report_observations[row["observation_id"]]
+        assert (presented["source"], presented["kind"], presented["raw_ref"]) == (
+            row["source_index"],
+            row["kind"],
+            row["raw_ref"],
+        )
+        if presented["context_ref"] is not None:
+            assert raw_slice(presented["context_ref"], frame=frame)
         for field in row["fields"].values():
             if field["raw_ref"] is not None:
                 raw_slice(field["raw_ref"], frame=frame)
@@ -346,6 +537,16 @@ def audit_evidence(root, documents):
             obs = row["observation_id"]
             if obs is not None:
                 assert observations[obs]["source_index"] == row["source"]
+                role = row["role"]
+                if role == "observation":
+                    role_ref = observations[obs]["raw_ref"]
+                elif role == "declaration_context":
+                    role_ref = report_observations[obs]["context_ref"]
+                else:
+                    role_ref = observations[obs]["fields"][role]["raw_ref"]
+                assert row["raw_ref"] == role_ref
+            else:
+                audit_source_role(row, indexes["sources"], report_observations)
             assert got["excerpt"] == (
                 None
                 if obs is None
