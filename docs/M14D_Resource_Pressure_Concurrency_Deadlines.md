@@ -103,6 +103,32 @@ measurements establish the workload, platform and process topology stated
 here. Denser simultaneous workloads and target-platform behavior remain
 unqualified. M14-E and later stages remain outside this authorization.
 
+## R1-01 · Immediate preservation at rejection boundaries
+
+After both concurrent captures and replays publish, snapshot both cases.
+Cross-case analysis must return exit 3 with an invalid analysis and
+`analysis.binding`. Compare complete membership and no-atime regular-file
+snapshots immediately after validation, including the newly published
+originals and analyses.
+
+For the 81-byte logical limit and socket-boundary interruption, snapshot
+both cases independently before each call. Require disposition
+`unconfirmed` with diagnostic `limit.logical` (exit 3) or `interrupted`
+(exit 130). Before recovery, compare prior files and allow only the new
+private stage and its checkpoint, exact retained raw object closure, and
+empty temporary directory. Each recovery must publish one verified
+incomplete original with the recorded acquisition descriptors and 65 or 31
+bytes, respectively. Check exact membership and prior file snapshots again.
+Each file comparison covers bytes, inode, mode, atime and mtime.
+
+The R1 selection is `test_independent_invocations` and the
+`limits-resource_limit-False` and `descriptors-resource_limit-False`
+variants of `test_peer`. The source lane also runs the complete focused
+selection below in one invocation.
+R1 passed all three selectors on both runtimes and all 163 focused source
+cases in one invocation, with zero skips.
+[R1 verification evidence](../PROJECT_STATUS.md#m14-d-r1-immediate-preservation)
+
 ## Focused pytest selectors
 
 Use these selectors sequentially in the two lanes. The installed run uses

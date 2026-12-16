@@ -17,6 +17,8 @@ from test_m14a import (
     qualification_import,  # noqa: F401
 )
 from test_m14a import command as command  # noqa: PLC0414
+from test_m14b import case_state
+from test_m14b import rejected_case_command as rejected_case_command  # noqa: PLC0414
 from test_m14c import original_members
 from test_report import stamps
 
@@ -219,7 +221,7 @@ def published(case, publication, invoke, objects):
     return json.loads(manifest), analysis
 
 
-def test_independent_invocations(workspace, command, capfd):
+def test_independent_invocations(workspace, command, rejected_case_command):
     cases = [workspace / name for name in ("first", "second")]
     for case in cases:
         case.mkdir(mode=0o700)
@@ -277,6 +279,8 @@ def test_independent_invocations(workspace, command, capfd):
             | set(stage.rglob("*"))
             | set(bundle.rglob("*"))
         )
+    before_crossed = case_state(workspace)
+    assert {path: before_crossed[0][path] for path in prior_files} == prior_files
     crossed = command(
         "analyze",
         cases[0] / "bundles" / results[0]["bundle_id"],
@@ -284,15 +288,11 @@ def test_independent_invocations(workspace, command, capfd):
         outputs[1][1],
         status=3,
     )
-    assert crossed["analysis"]["diagnostics"][0]["code"] == "analysis.binding"
-    current = stamps(workspace)
-    assert {path: current[path] for path in prior_files} == prior_files
+    analysis = crossed["analysis"]
+    assert analysis["disposition"] == "invalid"
+    assert analysis["diagnostics"][0]["code"] == "analysis.binding"
+    assert case_state(workspace) == before_crossed
 
-    published_files = {
-        path: stamp
-        for path, stamp in current.items()
-        if {"bundles", "analyses"}.intersection(path.relative_to(workspace).parts)
-    }
     for case, args, status, code, retained, reason in (
         (
             cases[0],
@@ -304,30 +304,39 @@ def test_independent_invocations(workspace, command, capfd):
         ),
         (cases[1], ("--interrupt-at", "socket"), 130, "interrupted", 31, "interrupted"),
     ):
-        names = set((case / "bundles").iterdir())
-        derived = set((case / "analyses").iterdir())
-        assert (
-            linvest.cli.main(
-                [
-                    "collect",
-                    "--case",
-                    str(case),
-                    "--synthetic",
-                    *args,
-                    "--format",
-                    "json",
-                ]
-            )
-            == status
+        before_files, before_members = case_state(workspace)
+        failure = rejected_case_command(
+            "collect", "--case", case, "--synthetic", *args, status=status, code=code
         )
-        out, err = capfd.readouterr()
-        failure = json.loads(out)
-        assert failure["diagnostic"] == code and err == f"linvest: {code}\n"
-        assert set((case / "bundles").iterdir()) == names
-        stage = case / (".stage-" + failure["transaction"])
-        assert not list((stage / "tmp").iterdir())
-        recovered = command("recover", "--case", case, failure["transaction"], status=1)
-        bundle = case / "bundles" / recovered["bundle_id"]
+        token = failure["transaction"]
+        stage = case / (".stage-" + token)
+        bundle = case / "bundles" / ("bundle-" + token)
+        admitted = {
+            digest: data
+            for digest, data in objects.items()
+            if len(data) in ((31, 34) if retained == 65 else (31,))
+        }
+        blobs = stage / "raw/sha256"
+        checkpoint = stage / "checkpoint.json"
+        stage_dirs = {stage, stage / "tmp", blobs.parent, blobs}
+        stage_files = {checkpoint, *(blobs / digest for digest in admitted)}
+        residue = stage_dirs | stage_files
+        rejected_files, rejected_members = case_state(workspace)
+        assert residue.isdisjoint(before_members)
+        assert rejected_members == before_members | residue
+        assert rejected_files.keys() == before_files.keys() | stage_files
+        assert {path: rejected_files[path] for path in before_files} == before_files
+        assert all(path.lstat().st_mode == stat.S_IFDIR | 0o700 for path in stage_dirs)
+        assert all(path.lstat().st_mode == stat.S_IFREG | 0o600 for path in stage_files)
+        assert {
+            path.name: rejected_files[path][0] for path in stage_files - {checkpoint}
+        } == admitted
+        committed = json.loads(rejected_files[checkpoint][0])["body"]["manifest"]
+        assert committed["bundle_id"] == bundle.name
+
+        recovered = command("recover", "--case", case, token, status=1)
+        assert recovered["disposition"] == "published_synced"
+        assert recovered["bundle_id"] == bundle.name
         checked = command(
             "verify",
             bundle,
@@ -338,17 +347,12 @@ def test_independent_invocations(workspace, command, capfd):
         assert checked["disposition"] == "valid_incomplete"
         assert checked["authenticity_reference"] == "matched"
         assert checked["logical_bytes"] == checked["physical_bytes"] == retained
-        files = stamps(bundle)
+        files, members = case_state(workspace)
         manifest = files[bundle / "manifest.json"][0]
-        assert json.loads(manifest)["reasons"] == [reason]
-        admitted = {
-            digest: data
-            for digest, data in objects.items()
-            if len(data) in ((31, 34) if retained == 65 else (31,))
-        }
-        original_members(bundle, manifest, admitted, files)
-        assert set((case / "bundles").iterdir()) == names | {bundle}
-        assert set((case / "analyses").iterdir()) == derived
-    after = stamps(workspace)
-    assert {path: after[path] for path in published_files} == published_files
+        recovered_manifest = json.loads(manifest)
+        assert recovered_manifest["reasons"] == [reason]
+        assert recovered_manifest["artifacts"] == committed["artifacts"]
+        published_members = original_members(bundle, manifest, admitted, files)
+        assert members == rejected_members | published_members
+        assert {path: files[path] for path in before_files} == before_files
     print("\n".join(measurements))

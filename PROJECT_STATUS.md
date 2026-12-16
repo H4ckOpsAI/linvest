@@ -1399,7 +1399,7 @@ OS-isolation and restricted-account requirements.
 
 The verified starting branch was clean `main` at
 `41743b67b25e92c7cbe7232bfdcab3677ef34b7b`, matching local `origin/main`.
-The authorized review branch points to that revision. The qualification
+The authorized review branch started at that revision. The qualification
 adds a two-case synthetic CLI workload and a bounded worker descriptor
 test, and strengthens the inherited worker rlimit assertions.
 [Specification and acceptance criteria](docs/M14D_Resource_Pressure_Concurrency_Deadlines.md)
@@ -1519,3 +1519,76 @@ Independent review should check the inherited rlimit and descriptor
 oracles, overlap and procfs membership, capture-scoped bindings and
 before/after preservation, cooperative checkpoint ordering, and both
 interpreter origins. Maintainer review is the next action.
+
+### M14-D-R1 immediate preservation
+
+R1 started on clean `review/m14d-resource-pressure-concurrency-deadlines`
+at `f5658564b1aa439b5f33c16e230837a0f5bf0f81`, matching the local
+upstream. `main` resolved to `41743b6`.
+
+R1-01 is addressed in `test_independent_invocations`. It compares exact
+membership and no-atime regular-file snapshots of both cases immediately
+after `analysis.binding`, including the newly published originals and
+replays. Each collect rejection has its own before-call and pre-recovery
+checkpoint. `limit.logical` (exit 3) and `interrupted` (exit 130) both
+return `unconfirmed`. The only new membership is one private stage with
+its checkpoint, expected raw objects and empty temporary directory. Each
+recovery publishes one verified incomplete original with the previously
+committed acquisition descriptors and exactly 65 or 31 bytes,
+respectively. It preserves all prior originals and analyses, including
+the first recovered original during the subsequent cancellation scenario.
+File snapshots compare bytes, inode, mode, atime and mtime.
+[Specification](docs/M14D_Resource_Pressure_Concurrency_Deadlines.md#r1-01--immediate-preservation-at-rejection-boundaries)
+
+The test runs used UID 1000 and a 0700 ext4 parent
+`/var/tmp/linvest-m14a/m14d-r1.e6ZXc9` with
+`rw,noatime,nodiratime,errors=remount-ro,commit=60`. Private tmpfs
+scratch was `/tmp/linvest-m14d-r1.MSHNcR`. The original verified wheel
+and compatibility environment were reused. The SHA-256 remained
+`647ed3cb33854f1c950882504d9def3d0218aed330f3bf63b05b118c53399e56`.
+An isolated comparison matched all 62 wheel, installed and checkout
+package files byte for byte, and the wheel dependency check passed.
+
+`r1-nodes` lists the three R1 selectors. `nodes` matches the original
+163-case focused selection. The commands ran in the order shown.
+
+```sh
+repo=/home/kali/linvest
+scratch=/tmp/linvest-m14d-r1.MSHNcR
+export LINVEST_TEST_EXT_PARENT=/var/tmp/linvest-m14a/m14d-r1.e6ZXc9
+export TMPDIR="$scratch"
+unset PYTHONPATH
+cd "$repo"
+export LINVEST_M14A_LANE=source
+export LINVEST_M14A_PYTHON="$repo/.venv/bin/python"
+set -- $(cat "$scratch/r1-nodes")
+"$LINVEST_M14A_PYTHON" -m pytest -q -ra -rP --tb=short -p no:cacheprovider --basetemp "$scratch/pytest-source-r1-nodes" "$@"
+set -- $(cat "$scratch/nodes")
+"$LINVEST_M14A_PYTHON" -m pytest -q -ra -rP --tb=short -p no:cacheprovider --basetemp "$scratch/pytest-source-nodes" "$@"
+cd "$scratch"
+export LINVEST_M14A_LANE=wheel
+export LINVEST_M14A_PYTHON=/tmp/linvest-m14c.UdCS5M/py311/bin/python
+set -- $(sed "s|^|$repo/|" r1-nodes)
+"$LINVEST_M14A_PYTHON" -I -m pytest -o pythonpath= -q -ra -rP --tb=short -p no:cacheprovider --basetemp "$scratch/pytest-wheel-r1-nodes" "$@"
+```
+
+| Run | In-process import provenance | Result |
+| --- | --- | --- |
+| CPython 3.14.10 source, R1 selectors | `/home/kali/linvest/src/linvest/__init__.py`, interpreter target `/usr/bin/python3.14` | 3 passed in 8.62 s |
+| CPython 3.14.10 source, full focused selection | Same verified checkout import and interpreter | 163 passed in 167.58 s in one invocation |
+| CPython 3.11.15 isolated wheel, R1 selectors | `/tmp/linvest-m14c.UdCS5M/py311/lib/python3.11/site-packages/linvest/__init__.py`, uv-managed interpreter | 3 passed in 7.54 s |
+
+All three runs had zero skips. The full focused source run passed both
+legacy payloads, nine pinned outputs, 2,519 evidence reference occurrences
+and 87 observations. The two R1 runs measured 1.475 and 1.307 seconds of
+overlap on source and wheel, respectively. The full focused source run
+measured 1.411 seconds. Detailed captures are in `source-r1.log`,
+`source-full.log` and `wheel-r1.log` under the private scratch path.
+The original qualification measurements remain the earlier run record.
+
+Ruff lint, formatting, source security lint and `git diff --check`
+passed. All eight frozen fixture checksums and the independent legacy
+payload encoding matched. The diff covers test assertions and the two
+qualification records. R1 is ready for maintainer review. The existing
+Guardian, disposable Kali VM, OS isolation, restricted-account, real-storage
+and stalled-kernel-I/O gates remain open.
