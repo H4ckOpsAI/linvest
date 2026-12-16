@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 from test_persistence import STAGE, admitted, checkpoint, opened, stage
 
+from linvest import cli, profiles, storage, supervision
 from linvest import persistence as p
-from linvest import profiles, storage, supervision
 from linvest.contract import Budget, FramedArray, Limits, Rejected, deterministic_bytes
 from linvest.system_profile import SYSTEM
 
@@ -363,7 +363,7 @@ def test_supervised_stream_memory(workspace, monkeypatch, count):
         assert peak < 1 << 20
 
 
-def test_general_checkpoint_after_process_death(workspace):
+def test_general_checkpoint_after_process_death(workspace, monkeypatch, capfd):
     import subprocess
 
     code = """
@@ -381,20 +381,84 @@ with transaction(fd,sys.argv[2],create=True,profile=GENERATED) as tx:
     tx.admit_stream(dict(meta,member=1),stopped())
 """
     proc = subprocess.run(
-        [sys.executable, "-I", "-c", code, str(workspace), STAGE], check=False
+        [sys.executable, "-I", "-c", code, str(workspace), STAGE],
+        check=False,
+        timeout=15,
     )
     assert proc.returncode == 39
-    assert [f.read_bytes() for f in (stage(workspace) / "tmp").iterdir()] == [
-        b"uncommitted"
+    temporary = stage(workspace) / "tmp"
+    assert [f.read_bytes() for f in temporary.iterdir()] == [b"uncommitted"]
+    assert not list((workspace / "bundles").iterdir())
+    before = json.loads(checkpoint(workspace).read_bytes())
+    body = before["body"]
+    manifest = body["manifest"]
+    assert before["version"] == 2 and not body["sealed"]
+    (attempt,) = manifest["attempts"]
+    (artifact,) = manifest["artifacts"]
+    assert body["active"] == attempt["attempt_id"] == artifact["attempt_id"]
+    data = b"committed"
+    key = hashlib.sha256(data).hexdigest()
+    assert (artifact["source"], artifact["length"], artifact["sha256"]) == (
+        "primary/0",
+        len(data),
+        key,
+    )
+    assert (stage(workspace) / "raw/sha256" / key).read_bytes() == data
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("recovery dispatched acquisition")
+
+    monkeypatch.setattr(supervision, "supervise_stream", forbidden)
+    monkeypatch.setattr(supervision, "supervise", forbidden)
+
+    def invoke(*args):
+        assert cli.main([*map(str, args), "--format", "json"]) == 1
+        output, error = capfd.readouterr()
+        assert not error
+        return json.loads(output)
+
+    recover = ("recover", "--case", workspace, STAGE)
+    recovered = invoke(*recover)
+    assert recovered["disposition"] == "published_synced"
+    root = workspace / "bundles" / ("bundle-" + STAGE)
+    manifest_file = root / "manifest.json"
+    contents = manifest_file.read_bytes()
+    digest = hashlib.sha256(contents).hexdigest()
+    assert (
+        recovered["bundle_id"] == root.name and recovered["manifest_sha256"] == digest
+    )
+    assert json.loads(contents) == manifest
+    after = json.loads(checkpoint(workspace).read_bytes())
+    assert after["body"] == dict(body, active=None, sealed=True)
+    assert {f.name: f.read_bytes() for f in (root / "raw/sha256").iterdir()} == {
+        key: data
+    }
+    assert not list(temporary.iterdir())
+
+    verified = invoke("verify", root, "--manifest-sha256", digest)
+    assert (verified["disposition"], verified["authenticity_reference"]) == (
+        "valid_incomplete",
+        "matched",
+    )
+    assert verified["logical_bytes"] == verified["physical_bytes"] == len(data)
+    assert attempt["status"] == "failed" and attempt["reasons"] == ["interrupted"]
+    assert [
+        (s["scope_id"], s["coverage"], s["observed"]) for s in attempt["scopes"]
+    ] == [
+        ("primary", "partial", [{"source": "primary", "member": 0}]),
+        ("secondary", "unknown", []),
     ]
-    with opened(workspace) as fd:
-        pub = p.recover(fd, STAGE)
-        doc = json.loads(admitted(workspace, pub).snapshot.manifest_bytes)
-        assert [a["sha256"] for a in doc["artifacts"]] == [
-            hashlib.sha256(b"committed").hexdigest()
-        ]
-        assert doc["attempts"][0]["scopes"][0]["coverage"] == "partial"
-        assert not list((stage(workspace) / "tmp").iterdir())
+    assert all(
+        s["attempt_id"] is None and s["coverage"] == "unknown"
+        for s in verified["coverage"]
+        if s["slot_id"] != attempt["slot_id"]
+    )
+    inode = root.stat().st_ino
+    repeated = invoke(*recover)
+    assert repeated["disposition"] == "existing_synced"
+    assert repeated["manifest_sha256"] == digest
+    assert list(root.parent.iterdir()) == [root]
+    assert root.stat().st_ino == inode and manifest_file.read_bytes() == contents
 
 
 def test_deadline_during_object_install(workspace, monkeypatch):

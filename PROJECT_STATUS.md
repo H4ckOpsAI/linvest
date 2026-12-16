@@ -1,12 +1,12 @@
 # Linvest project status
 
-**M14-A and M14-A-R1 are integrated at `ed59c3d` on `main`.**
-The maintainer confirmed their fast-forward integration and push. The local
-`origin/main` ref matched the verified M14-B starting revision. M14-A local
-prequalification passed. The disposable Kali VM and Guardian gates remain
-open. M14-B local qualification is authorized on
-`review/m14b-hostile-inputs-offline-isolation`. The current work addresses
-the two M14-B review findings.
+**M14-B and M14-B-R1 are integrated at `bee3049` on `main`.**
+The maintainer confirmed their fast-forward integration and push, following
+M14-A and M14-A-R1 at `ed59c3d`. Local prequalification passed for both stages.
+M14-A's Guardian and disposable Kali VM gates and M14-B's OS-enforced
+isolation and restricted-account gates remain open. The maintainer authorized
+M14-C storage durability and explicit recovery qualification on
+`review/m14c-storage-durability-recovery`. [Current specification](docs/M14C_Storage_Durability_Recovery.md)
 
 ## Recovery baseline and completed milestones
 
@@ -38,7 +38,7 @@ Estimates are focused engineer-days for one experienced contributor with access 
 | 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | Approved at `9c9c3c0` |
 | 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Approved at `0b097ad` |
 | 3 · M13 investigation reports | 11-C | Exact-replay JSON and Markdown with evidence citations, scope limitations, preserved outcomes and bounded, private publication. | M13-R1 integrated and locally qualified. Accepted as M14 baseline. |
-| 3 · M14 qualification | 13 | Six stages below. M14-B is the current authorized stage. | 5–8 total |
+| 3 · M14 qualification | 13 | Six stages below. M14-C is the current authorized stage. | 5–8 total |
 | 3 · M15 reproducible installation and MVP release | 13, 14 | License, README, build/install instructions, verified offline x86-64 artifact, checksums, vulnerability reporting and contribution workflow. Rebuild in clean environments and install on fresh VMs without target compilation. **Deterministic MVP gate.** | 3–6 |
 | 4 · M12 optional AI interpretation | 11-C, 13 | Opt-in findings-only local adapter with injection, fabricated citation, tool denial, privacy and failure tests. Deterministic reporting works independently. External adapters require a separate disclosure design. | 4–8 |
 | 4 · M16 coverage and professional reports | 10, 11, 13 | Publish a capability matrix for every Day 03 domain, broaden collectors and rules with fixtures and negative controls, add offline safe HTML and PDF renderers. Each report preserves evidence links and human remediation guidance. | 15–30 |
@@ -48,8 +48,8 @@ Estimates are focused engineer-days for one experienced contributor with access 
 | M14 stage | Scope | Authorization and status |
 |---|---|---|
 | A | Historical replay and evidence references | A and A-R1 integrated, local prequalification passed. Disposable Kali VM and Guardian review open. [Specification](docs/M14A_Historical_Replay.md) |
-| B | Hostile synthetic inputs and offline isolation | Local prequalification passed. Independent review, OS-isolation and restricted-account gates open. [Specification](docs/M14B_Hostile_Inputs_Offline_Isolation.md) |
-| C | Storage durability and explicit recovery | Pending authorization |
+| B | Hostile synthetic inputs and offline isolation | B and B-R1 integrated, local prequalification passed. OS-enforced isolation and restricted-account gates open. [Specification](docs/M14B_Hostile_Inputs_Offline_Isolation.md) |
+| C | Storage durability and explicit recovery | Local qualification passed on both runtimes. Maintainer review and formal storage lab open. [Specification](docs/M14C_Storage_Durability_Recovery.md) |
 | D | Resource pressure, concurrency and deadlines | Pending authorization |
 | E | Detection and performance | Pending authorization |
 | F | Distribution matrix and disposition | Pending authorization |
@@ -1215,7 +1215,7 @@ and external renderers is outside this audit. OS-enforced isolation and
 restricted-account qualification are blocked by the lack of an approved
 disposable lab with those controls. Local runs exercise ordinary-user
 access and fault-injected permission denial. M14-A's Kali VM and Guardian
-gates remain open. M14-C through M14-F remain deferred.
+gates remain open. At the M14-B handoff, M14-C through M14-F were deferred.
 
 Independent review should confirm fixture provenance, exact-replay and
 diagnostic expectations, preservation before and after publication faults,
@@ -1266,3 +1266,90 @@ outside that evidence. The audit hook observes covered CPython events after
 installation. Native calls and pre-installation activity remain outside its
 coverage. Independent review should verify the before-retry checkpoint and
 audit failure cleanup before disposition of both findings.
+
+## M14-C local storage and recovery qualification
+
+The verified baseline was clean `main` at
+`bee30498f805a0648eeb5727f002af4751d2090a`, matching the local `origin/main`
+ref. The maintainer confirmed M14-B and M14-B-R1 integration and push.
+The authorized review branch started at that revision. The
+[specification](docs/M14C_Storage_Durability_Recovery.md) defines storage
+transitions, command dispositions, synthetic oracles and qualification levels.
+The implementation consists of three original-publication test cases and an
+extension of the existing M09-A abrupt-exit regression. Qualification uses
+the existing M07/M09 storage and recovery tests and M14-A/M14-B-R1
+historical replay and publication checks.
+
+| Area | Local evidence |
+| --- | --- |
+| Checkpoint and explicit recovery | Checkpoint-1 recovery distinguishes committed observations from pending and orphaned files. After checkpoint-2 coordinator exit during a generated transfer, the prior acquisition ID, `primary/0` extent and exact nine `committed` bytes survived. The eleven pending `uncommitted` bytes were excluded and the pending file removed. Recovery, digest verification and repeated recovery returned 1. The open primary scope stayed partial, the secondary and unattempted scopes stayed unknown, and repeated recovery kept the same bundle and digest. M09-B/C fixture cases checked previously closed scopes and committed system evidence without recollection. |
+| Deterministic storage errors | The established write, fsync, replacement, ENOSPC, EDQUOT and EIO cases preserved or reopened the expected checkpoint. Error sealing, insufficient space to seal the error, independent candidate-copy failures, residue admission and cleanup, and descriptor cleanup exercised their documented boundaries. |
+| Original and derived publication | Original CLI failure before rename returned 7 with `publication.rename_failed`, with the complete private candidate and no new final name. Recovery of that seal returned 1 and published a verified incomplete original with preserved terminal acquisitions. Failure at the source-parent sync returned 7 with `publication.visible_sync_unconfirmed` after destination-parent acknowledgement. Successful publication returned 0 with both acknowledgements. Both visible complete results recovered with `existing_synced`, unchanged bytes and inode identity. Each repeat preserved exact case membership and file snapshots. Existing replay and report fault tests checked the derived boundaries and prior output preservation. Existing abrupt-exit tests checked the orphan before checkpoint replacement and the visible final after rename. |
+| Historical compatibility | Both historical reference payloads and all nine mixed output pins matched. Both lanes checked all 2,519 byte-reference occurrences and 87 observation IDs. All eight legacy fixture checksums and the independent canonical encoding matched. Git comparison to the baseline found the frozen corpus, historical tests and specifications, output pins, production package, dependency declarations and blueprint unchanged. |
+
+The tests ran sequentially on Kali Rolling 2026.4, x86-64 Linux
+`7.2.15+kali-amd64`, UID 1000, with no process elevation. The writer used
+`/var/tmp/linvest-m14a/m14c.mAGD2x`, an owner-only 0700 directory on the
+local ext4 root filesystem. The mount reported
+`rw,noatime,nodiratime,errors=remount-ro,commit=60`. The private
+`/tmp/linvest-m14c.UdCS5M` scratch used tmpfs. Test processes used pytest
+9.2.0, jsonschema 4.26.0, referencing 0.37.0 and Hypothesis 6.170.32.
+The source lane ran first. Both lanes inherited `LINVEST_TEST_EXT_PARENT`
+set to that private ext4 directory, with `PYTHONPATH` unset and
+`LINVEST_M14A_LANE` and `LINVEST_M14A_PYTHON` set to their respective
+lane and interpreter. The 26 selectors are in the specification.
+
+```sh
+cd /home/kali/linvest
+set -- $(cat /tmp/linvest-m14c.UdCS5M/nodes)
+/home/kali/linvest/.venv/bin/python -m pytest -q -ra -rP --tb=short -p no:cacheprovider --basetemp /tmp/linvest-m14c.UdCS5M/pytest-source "$@"
+cd /tmp/linvest-m14c.UdCS5M
+set -- $(sed 's|^|/home/kali/linvest/|' /tmp/linvest-m14c.UdCS5M/nodes)
+/tmp/linvest-m14c.UdCS5M/py311/bin/python -I -m pytest -o pythonpath= -q -ra -rP --tb=short -p no:cacheprovider --basetemp /tmp/linvest-m14c.UdCS5M/pytest-wheel "$@"
+```
+
+| Lane | Interpreter and in-process package provenance | Result |
+| --- | --- | --- |
+| Source | CPython 3.14.10, `/home/kali/linvest/.venv/bin/python` resolving to `/usr/bin/python3.14`. Import `/home/kali/linvest/src/linvest/__init__.py`. | 66 passed in 57.88 s, zero skips |
+| Installed wheel | CPython 3.11.15, `/tmp/linvest-m14c.UdCS5M/py311/bin/python` resolving to the uv-managed interpreter. Import `/tmp/linvest-m14c.UdCS5M/py311/lib/python3.11/site-packages/linvest/__init__.py`. | 66 passed in 59.79 s, zero skips |
+
+The supplemental `test_cli_offline_lifecycle` regression ran sequentially
+under the same interpreter, working directory and import settings. It used
+the single selector `tests/test_persistence.py::test_cli_offline_lifecycle`
+with the same pytest options except `-rP`, and separate `pytest-source-cli`
+and `pytest-wheel-cli` scratch base directories. The public CLI returned
+130 for a controlled interruption at socket, then 1 for recovery,
+verification and repeat recovery. Source passed in 5.52 s and wheel in
+4.59 s, with zero skips.
+
+The monotonic wall time, user CPU time, system CPU time and Linux `wait4`
+maximum RSS were 58.52 s, 47.49 s, 2.06 s and 71,480 KiB on source, and
+60.41 s, 49.66 s, 2.02 s and 62,192 KiB on wheel. These are single
+invocations with no simultaneous process-tree RSS or storage latency
+measurement. The first harness invocation stopped before pytest because
+`/usr/bin/time` was unavailable. The recorded runs used the `wait4` harness.
+
+The wheel was the prior M14-B-R1 offline artifact,
+`linvest-0.1.0-py3-none-any.whl` with SHA-256
+`647ed3cb33854f1c950882504d9def3d0218aed330f3bf63b05b118c53399e56`.
+It was reinstalled in a private copy of the CPython 3.11.15 compatibility
+environment with `uv --no-cache pip install --offline --no-deps --reinstall`.
+All 62 archive, installed and checkout package members matched byte for byte.
+`uv --no-cache lock --check --offline` and the wheel dependency check passed.
+Ruff lint and format on both test files, the existing source security lint
+and `git diff --check` passed.
+
+The local runs exercised injected failures, ordinary kernel-observed process
+exit, and actual synchronization acknowledgements on the stated ext4
+configuration. Actual exhaustion, enforced quotas, device-level faults,
+virtual storage durability after VM interruption, and physical power-loss
+durability are blocked pending approved disposable environments. The
+M14-A Guardian and VM gates and M14-B OS-isolation and restricted-account
+gates remain open. No production defect or contract ambiguity was observed
+in these cases.
+
+Independent review should check the pre-recovery snapshot for all three
+original publication boundaries, the checkpoint-2 byte and coverage oracle,
+the provenance of the historical and installed inputs, and the limits of the
+local sync evidence. Maintainer disposition and approved lab qualification
+are the next actions. M14-D through M14-F remain deferred.
