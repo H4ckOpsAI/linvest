@@ -1,11 +1,11 @@
 # Linvest project status
 
-**M13-R1 at `cb55888` is the accepted engineering baseline for M14.**
-The local Git reflogs record the fast-forward into `main` and the push to
-`origin/main`. The earlier local qualification is recorded below. The
-maintainer's current baseline acceptance does not establish additional
-historical formal review dispositions. Only M14-A is authorized, on
-`review/m14a-historical-replay`.
+**M14-A and M14-A-R1 are integrated at `ed59c3d` on `main`.**
+The maintainer confirmed their fast-forward integration and push. The local
+`origin/main` ref matched the verified M14-B starting revision. M14-A local
+prequalification passed. The disposable Kali VM and Guardian gates remain
+open. M14-B local qualification is authorized on
+`review/m14b-hostile-inputs-offline-isolation`.
 
 ## Recovery baseline and completed milestones
 
@@ -37,7 +37,7 @@ Estimates are focused engineer-days for one experienced contributor with access 
 | 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | Approved at `9c9c3c0` |
 | 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Approved at `0b097ad` |
 | 3 · M13 investigation reports | 11-C | Exact-replay JSON and Markdown with evidence citations, scope limitations, preserved outcomes and bounded, private publication. | M13-R1 integrated and locally qualified. Accepted as M14 baseline. |
-| 3 · M14 qualification | 13 | Six stages below. Only M14-A is authorized. | 5–8 total |
+| 3 · M14 qualification | 13 | Six stages below. M14-B is the current authorized stage. | 5–8 total |
 | 3 · M15 reproducible installation and MVP release | 13, 14 | License, README, build/install instructions, verified offline x86-64 artifact, checksums, vulnerability reporting and contribution workflow. Rebuild in clean environments and install on fresh VMs without target compilation. **Deterministic MVP gate.** | 3–6 |
 | 4 · M12 optional AI interpretation | 11-C, 13 | Opt-in findings-only local adapter with injection, fabricated citation, tool denial, privacy and failure tests. Deterministic reporting works independently. External adapters require a separate disclosure design. | 4–8 |
 | 4 · M16 coverage and professional reports | 10, 11, 13 | Publish a capability matrix for every Day 03 domain, broaden collectors and rules with fixtures and negative controls, add offline safe HTML and PDF renderers. Each report preserves evidence links and human remediation guidance. | 15–30 |
@@ -46,8 +46,8 @@ Estimates are focused engineer-days for one experienced contributor with access 
 
 | M14 stage | Scope | Authorization and status |
 |---|---|---|
-| A | Historical replay and evidence references | Authorized. [Specification](docs/M14A_Historical_Replay.md) |
-| B | Hostile synthetic inputs and offline isolation | Pending authorization |
+| A | Historical replay and evidence references | A and A-R1 integrated, local prequalification passed. Disposable Kali VM and Guardian review open. [Specification](docs/M14A_Historical_Replay.md) |
+| B | Hostile synthetic inputs and offline isolation | Local prequalification passed. Independent review, OS-isolation and restricted-account gates open. [Specification](docs/M14B_Hostile_Inputs_Offline_Isolation.md) |
 | C | Storage durability and explicit recovery | Pending authorization |
 | D | Resource pressure, concurrency and deadlines | Pending authorization |
 | E | Detection and performance | Pending authorization |
@@ -1120,7 +1120,7 @@ The approved Kali VM run is blocked pending availability. The Guardian
 review should verify fixture provenance, historical pin authority, raw
 frame and reference checks, source and wheel isolation, and the scope of
 the immutability assertions. Formal M14-A acceptance awaits that review
-and the VM run. M14-B through M14-F remain deferred pending authorization.
+and the VM run.
 
 ### M14-A-R1 review corrections
 
@@ -1148,6 +1148,75 @@ format on the test, the source-only Ruff security gate and
 `git diff --check` passed. The frozen corpus, pinned historical outputs,
 production source and dependency declarations were verified unchanged.
 
-The approved disposable Kali VM run remains blocked pending availability.
-R1 corrections are ready for independent review. Formal M14-A acceptance
-remains pending that review and the VM run.
+The maintainer accepted A and A-R1 for integration. The fast-forward
+includes `cd77548` and `ed59c3d`. The approved disposable Kali VM run
+remains blocked pending availability. The Guardian gate remains open.
+
+## M14-B local prequalification
+
+The verified starting checkout was clean `main` at
+`ed59c3d0e834137649886473bba732b8582d4a94`, matching local `origin/main`.
+Only the [M14-B specification](docs/M14B_Hostile_Inputs_Offline_Isolation.md),
+qualification tests and this status record are in scope. The review branch
+is `review/m14b-hostile-inputs-offline-isolation` at the same revision.
+
+Both focused runs used Kali Rolling 2026.4, x86-64 Linux
+`7.2.15+kali-amd64`, UID 1000, a 0700 ext4 writer parent under
+`/var/tmp/linvest-m14a` and private tmpfs reader directories under `/tmp`.
+The cross-mount check exercised the existing ext4-to-tmpfs boundary.
+The test environment used pytest 9.2.0, jsonschema 4.26.0, referencing
+0.37.0 and Hypothesis 6.170.32. Existing M14-A test fixtures checked
+the actual pytest-process origin, executable and environment prefix.
+
+The focused selection and pytest options are listed in the M14-B
+specification. The source lane ran first. The wheel lane uses `-I`,
+`-o pythonpath=`, an external working directory and no `PYTHONPATH`.
+The offline build used uv 0.11.7 and setuptools 80.9.0 with
+`--no-build-isolation`, and the wheel was reinstalled with
+`--offline --no-deps` in a fresh private copy of the compatibility
+environment. Its SHA-256 was
+`ee0b8ba58f72e26b3649b108d0745b0038e344590f79dd663655712434ed4852`.
+The offline lock and dependency checks passed. All 62 installed, wheel
+and checkout package members matched byte for byte. Ruff lint, formatting
+and source security checks passed, as did the eight historical fixture
+checksums and independent canonical legacy payload comparison.
+
+| Lane | Interpreter and import origin | Focused result |
+| --- | --- | --- |
+| Source | CPython 3.14.10, `/home/kali/linvest/.venv/bin/python` resolving to `/usr/bin/python3.14`. Linvest loaded from `/home/kali/linvest/src/linvest/__init__.py`. | 138 passed in 103.82 s, zero skips |
+| Installed wheel | CPython 3.11.15, `/tmp/linvest-m14b.ERINUn/py311/bin/python` resolving to the uv-managed 3.11.15 interpreter. Linvest loaded from `/tmp/linvest-m14b.ERINUn/py311/lib/python3.11/site-packages/linvest/__init__.py`. | 138 passed in 111.20 s, zero skips |
+
+Each lane matched both historical replay payloads, all nine mixed product
+pins and all 2,519 raw reference occurrences. The focused run produced no
+test failures and exposed no production defect or contract ambiguity.
+
+The qualification adds 12 cases to the focused selection. The tests reuse
+the M14-A frozen corpus, reference replay, output pins and no-atime file
+snapshots, the existing report presentation fixture, and the established
+audit and publication fault-injection patterns. Existing selected
+regressions cover wire limits, filesystem and permission boundaries,
+parser degradation, exact replay, supplied-product mutations and atomic
+publication.
+
+The CLI cases checked stable diagnostic and exit codes for invalid
+originals, unsupported versions, malformed and oversized metadata,
+symlink and FIFO rejection, an out-of-range analysis citation, a rehashed
+detection with the wrong manifest binding and a modified Markdown file.
+The invalid cases published nothing. Original and prior regular-file
+bytes, inodes, modes, atime and mtime were preserved. A caught pre-rename
+interruption removed the stage. A caught post-rename interruption returned
+`publication.visible_sync_unconfirmed` with a complete private format set.
+Retry created a fresh handle with the same pinned bytes.
+
+Both lanes recorded zero audited socket or process events after
+the two synthetic hook canaries. Activity during imports, native calls
+and external renderers is outside this audit. OS-enforced isolation and
+restricted-account qualification are blocked by the lack of an approved
+disposable lab with those controls. Local runs exercise ordinary-user
+access and fault-injected permission denial. M14-A's Kali VM and Guardian
+gates remain open. M14-C through M14-F remain deferred.
+
+Independent review should confirm fixture provenance, exact-replay and
+diagnostic expectations, preservation before and after publication faults,
+wheel import isolation and the audit hook's limits. The branch is ready
+for maintainer review. The disposable lab run remains an open gate.
