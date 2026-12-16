@@ -1,11 +1,11 @@
 # Linvest project status
 
-**Checkpoints 1 and 2 and M11-A through M11-C, including their approved
-corrections, are complete on main at `0b097ad`.** The maintainer authorized
-M13 at that baseline. The maintainer accepted the Report 1.0 architecture
-in principle and authorized M13-R1 on `review/m13-investigation-reporting`
-at `79b51df`. The working tree contains the focused Markdown fallback and
-collector inventory accounting corrections.
+**M13-R1 at `cb55888` is the accepted engineering baseline for M14.**
+The local Git reflogs record the fast-forward into `main` and the push to
+`origin/main`. The earlier local qualification is recorded below. The
+maintainer's current baseline acceptance does not establish additional
+historical formal review dispositions. Only M14-A is authorized, on
+`review/m14a-historical-replay`.
 
 ## Recovery baseline and completed milestones
 
@@ -36,13 +36,22 @@ Estimates are focused engineer-days for one experienced contributor with access 
 | 3 · M11-A admission and identities | 10 | Exact replay of live normalized 1.3, immutable capture-scoped indexes, coverage inputs, deterministic publication and adversarial validation. | Approved at `4fbadbf` |
 | 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | Approved at `9c9c3c0` |
 | 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Approved at `0b097ad` |
-| 3 · M13 investigation reports | 11-C | Exact-replay JSON and Markdown with evidence citations, scope limitations, preserved outcomes and bounded, private publication. | M13-R1 locally qualified, pending review |
-| 3 · M14 qualification | Start at 05-B; gate after 13 | Golden replay, tamper and hostile-input suites, egress tests and named full VM matrix. Measure runtime, memory, disk use, coverage and baseline/seeded detection outcomes under a documented profile. | 5–8 |
+| 3 · M13 investigation reports | 11-C | Exact-replay JSON and Markdown with evidence citations, scope limitations, preserved outcomes and bounded, private publication. | M13-R1 integrated and locally qualified. Accepted as M14 baseline. |
+| 3 · M14 qualification | 13 | Six stages below. Only M14-A is authorized. | 5–8 total |
 | 3 · M15 reproducible installation and MVP release | 13, 14 | License, README, build/install instructions, verified offline x86-64 artifact, checksums, vulnerability reporting and contribution workflow. Rebuild in clean environments and install on fresh VMs without target compilation. **Deterministic MVP gate.** | 3–6 |
 | 4 · M12 optional AI interpretation | 11-C, 13 | Opt-in findings-only local adapter with injection, fabricated citation, tool denial, privacy and failure tests. Deterministic reporting works independently. External adapters require a separate disclosure design. | 4–8 |
 | 4 · M16 coverage and professional reports | 10, 11, 13 | Publish a capability matrix for every Day 03 domain, broaden collectors and rules with fixtures and negative controls, add offline safe HTML and PDF renderers. Each report preserves evidence links and human remediation guidance. | 15–30 |
 | 4 · M17 competitive analysis and differentiation | 14–16 | Compare named, versioned alternatives on appropriate shared tasks using the same documented images, scenarios and access. Publish time to evidence-linked finding, traceable findings, coverage gaps surfaced, runtime, resource use, seeded detections and baseline false alerts with denominators. Identify gaps and measurable advantages from results. | 4–7 |
 | 4 · M18 flagship release qualification | 12, 15–17 | Repeat performance/detection benchmarks on the expanded matrix. Complete independent security audit, track fixes and retests, verify reproducible installation and offline reports, publish user/operator/developer docs and contribution and disclosure workflows. **Flagship gate.** | 7–15 plus external review |
+
+| M14 stage | Scope | Authorization and status |
+|---|---|---|
+| A | Historical replay and evidence references | Authorized. [Specification](docs/M14A_Historical_Replay.md) |
+| B | Hostile synthetic inputs and offline isolation | Pending authorization |
+| C | Storage durability and explicit recovery | Pending authorization |
+| D | Resource pressure, concurrency and deadlines | Pending authorization |
+| E | Detection and performance | Pending authorization |
+| F | Distribution matrix and disposition | Pending authorization |
 
 Later scope includes external plugin trust, stronger worker confinement, custody signatures, encrypted export and broader platform support. External AI services, fleet coordination and advanced memory forensics have no MVP dependency.
 
@@ -1002,11 +1011,6 @@ correlation 1.0 matched approved main byte for byte. Both runtimes
 agreed on R1 detection bytes. Independent citation resolution,
 input immutability and reference replay passed.
 
-## Next actionable task
-
-Maintainer disposition of M13-R1. M14 retains the target matrix, stalled
-I/O, storage, concurrency and dense normalization timing gates.
-
 ### M13 implementation and qualification
 
 Report 1.0 reconstructs the complete Detection 1.0 chain once per operation,
@@ -1040,7 +1044,7 @@ sides of the seeded contradictions and the benign evidence-quality lead.
 | Static and package checks | Ruff lint, formatting and security rules, strict mypy on 47 modules, 11 installed schemas, eight frozen checksums, the offline lock and reinstall, and 62 source/wheel/installed package-member comparisons passed. |
 | Matching report workload | 327,680 logical alternatives in 128 groups and zero pair expansions. Source/wheel generation took 23.75/20.99 seconds including replay. The reporting stage used approximately 2.24 million work units, 34,907 records and 131,865 references. |
 
-M14 remains the next qualification gate after maintainer review. It
+M14 is the next qualification gate. It
 covers stalled-I/O and deadline behavior, additional storage failure
 modes and the named distribution matrix. M12 requires a separately
 qualified local findings-only adapter. M16 requires independently
@@ -1073,3 +1077,47 @@ preserve the existing resource ceilings.
 | Report review and publication | The benign and seeded Markdown retained scoped findings and both sides of each contradiction. Format selection, hostile display, zero findings, withheld populations and atomic publication and cleanup passed. |
 
 Local qualification used Kali x86-64 and ext4.
+
+## M14-A local prequalification
+
+The authorized review branch started from clean `main` at
+`cb558882fca660ee0f9e07c868206f61627f4b73`. The implementation consists of
+the [specification](docs/M14A_Historical_Replay.md), frozen synthetic corpus,
+historical output pins and public-interface tests. Production contracts and
+historical fixtures retain their approved versions and contents.
+
+Local runs used Kali Rolling 2026.4, Linux `7.2.15+kali-amd64`, x86-64,
+UID 1000 and a private ext4 parent under `/var/tmp`. No approved disposable
+VM was available. Source used CPython 3.14.10. The isolated wheel lane used
+CPython 3.11.15 from outside the checkout with `PYTHONPATH` unset,
+`python -I` and pytest `-o pythonpath=`. Both used pytest 9.2.0,
+jsonschema 4.26.0 and referencing 0.37.0. The wheel was built offline
+using uv 0.11.7 and the installed setuptools 80.9.0 with
+`--no-build-isolation`, then installed offline with `--no-deps --reinstall`
+into a temporary copy of the existing compatibility environment. Wheel
+SHA-256 was
+`5b90773022ec97ed882e9ce855593bfdc1d60f53a8f1ef89a132b7f5cdbc2e2a`.
+`uv.lock` SHA-256 was
+`2b4e66617d8cd42cec4ebde5a6656f1d14b74dd3e7c5e88225fafea611fb3eec`.
+
+| Check | Observed result |
+| --- | --- |
+| Historical source archives | All five archived revisions published their selected products against the same mixed original. Normalized 1.3 matched across all five, and Detection 1.0 matched on `0b097ad` and `79b51df`. |
+| Public entry points and selected regressions | `pytest -q -ra --tb=short -rP` on the M14-A tests and the targeted node selection in the specification passed 21 on source and 21 on wheel, zero skips. The isolated wheel's `python -I -m linvest verify` also admitted the complete historical fixture. |
+| Final validation-only checks | After strengthening the no-publication and file immutability assertions on every validation interface, `pytest -q -ra --tb=short tests/test_m14a.py` passed all three cases on each runtime. Source elapsed 7.56 s at 64,284 KiB maximum RSS. Installed wheel elapsed 7.96 s at 57,160 KiB. |
+| Resource measurements | Source elapsed 64.94 s, user 59.98 s, system 1.01 s and maximum RSS 66,968 KiB. Wheel elapsed 73.95 s, user 68.75 s, system 0.95 s and maximum RSS 59,992 KiB. Values come from a monotonic wall timer and Linux `wait4` for the selected pytest invocation. They are single-run measurements, with no aggregate process-tree or performance guarantee. The mixed original uses 34,245 logical file bytes including its manifest. Its nine deterministic output files total 1,150,456 bytes. |
+| Historical results | Both runtimes matched all nine size and digest pins and both historical replay payloads. Exactly reconstructed JSON identifiers, Markdown, capture dispositions and scope coverage matched. |
+| Independent evidence and immutability | Both lanes walked 2,519 byte-reference occurrences, including 87 detection and 221 correlation evidence rows. All seven contradiction pairs, 14 scope rows and the factored 16-alternative group matched. Original and prior derived file contents, modes, inodes, atime and mtime were preserved. |
+| Static and offline package checks | New test Ruff lint and format passed. The existing source-only Ruff security gate passed. `uv --no-cache lock --check --offline`, isolated `uv pip check --offline`, eight historical checksums and `jq -cS .payload analysis.json \| cmp - payload.golden.json` passed. All 62 wheel package members matched checkout and installed bytes. |
+
+The first mixed-case probe matched the historical product bytes but failed
+in the new test's independent audit, which assumed that every normalized
+source carried an explicit frame reference. The test now walks the documented
+raw frame format and checks the normalized binding by frame reference or
+metadata offset. The corrected probe passed. No product defect was observed.
+
+The approved Kali VM run is blocked pending availability. The Guardian
+review should verify fixture provenance, historical pin authority, raw
+frame and reference checks, source and wheel isolation, and the scope of
+the immutability assertions. Formal M14-A acceptance awaits that review
+and the VM run. M14-B through M14-F remain deferred pending authorization.
