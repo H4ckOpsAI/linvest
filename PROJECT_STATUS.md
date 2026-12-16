@@ -1,12 +1,13 @@
 # Linvest project status
 
-**M14-B and M14-B-R1 are integrated at `bee3049` on `main`.**
-The maintainer confirmed their fast-forward integration and push, following
-M14-A and M14-A-R1 at `ed59c3d`. Local prequalification passed for both stages.
-M14-A's Guardian and disposable Kali VM gates and M14-B's OS-enforced
-isolation and restricted-account gates remain open. The maintainer authorized
-M14-C storage durability and explicit recovery qualification on
-`review/m14c-storage-durability-recovery`. [Current specification](docs/M14C_Storage_Durability_Recovery.md)
+**M14-C and M14-C-R1 are integrated at `41743b6` on `main`.**
+The maintainer confirmed fast-forward integration and push after M14-A/A-R1
+at `ed59c3d` and M14-B/B-R1 at `bee3049`. Local prequalification passed.
+M14-A's Guardian and disposable Kali VM gates, M14-B's OS-enforced isolation
+and restricted-account gates, and M14-C's real-storage gates remain open.
+The maintainer authorized M14-D resource pressure, concurrency and deadline
+qualification on `review/m14d-resource-pressure-concurrency-deadlines`.
+[Current specification](docs/M14D_Resource_Pressure_Concurrency_Deadlines.md)
 
 ## Recovery baseline and completed milestones
 
@@ -38,7 +39,7 @@ Estimates are focused engineer-days for one experienced contributor with access 
 | 3 · M11-B relationships and coverage | 11-A | Versioned bounded joins with endpoint evidence, explicit contradictions and dependency-specific eligibility. | Approved at `9c9c3c0` |
 | 3 · M11-C rules and findings | 11-B | Versioned rules and evidence-linked human guidance. Detect each seeded case and withhold evaluation when prerequisites fail. | Approved at `0b097ad` |
 | 3 · M13 investigation reports | 11-C | Exact-replay JSON and Markdown with evidence citations, scope limitations, preserved outcomes and bounded, private publication. | M13-R1 integrated and locally qualified. Accepted as M14 baseline. |
-| 3 · M14 qualification | 13 | Six stages below. M14-C is the current authorized stage. | 5–8 total |
+| 3 · M14 qualification | 13 | Six stages below. M14-D is the current authorized stage. | 5–8 total |
 | 3 · M15 reproducible installation and MVP release | 13, 14 | License, README, build/install instructions, verified offline x86-64 artifact, checksums, vulnerability reporting and contribution workflow. Rebuild in clean environments and install on fresh VMs without target compilation. **Deterministic MVP gate.** | 3–6 |
 | 4 · M12 optional AI interpretation | 11-C, 13 | Opt-in findings-only local adapter with injection, fabricated citation, tool denial, privacy and failure tests. Deterministic reporting works independently. External adapters require a separate disclosure design. | 4–8 |
 | 4 · M16 coverage and professional reports | 10, 11, 13 | Publish a capability matrix for every Day 03 domain, broaden collectors and rules with fixtures and negative controls, add offline safe HTML and PDF renderers. Each report preserves evidence links and human remediation guidance. | 15–30 |
@@ -49,8 +50,8 @@ Estimates are focused engineer-days for one experienced contributor with access 
 |---|---|---|
 | A | Historical replay and evidence references | A and A-R1 integrated, local prequalification passed. Disposable Kali VM and Guardian review open. [Specification](docs/M14A_Historical_Replay.md) |
 | B | Hostile synthetic inputs and offline isolation | B and B-R1 integrated, local prequalification passed. OS-enforced isolation and restricted-account gates open. [Specification](docs/M14B_Hostile_Inputs_Offline_Isolation.md) |
-| C | Storage durability and explicit recovery | Local qualification passed on both runtimes. Maintainer review and formal storage lab open. [Specification](docs/M14C_Storage_Durability_Recovery.md) |
-| D | Resource pressure, concurrency and deadlines | Pending authorization |
+| C | Storage durability and explicit recovery | C and C-R1 integrated at `41743b6`. Local qualification passed. Formal storage lab open. [Specification](docs/M14C_Storage_Durability_Recovery.md) |
+| D | Resource pressure, concurrency and deadlines | Local qualification completed from `41743b6`. Maintainer review and formal lab qualification open. [Specification](docs/M14D_Resource_Pressure_Concurrency_Deadlines.md) |
 | E | Detection and performance | Pending authorization |
 | F | Distribution matrix and disposition | Pending authorization |
 
@@ -1393,3 +1394,128 @@ The corrections are ready for maintainer review. Real storage exhaustion,
 enforced quotas, device faults, VM interruption and physical power loss
 remain open formal gates, along with the M14-A Guardian and VM and M14-B
 OS-isolation and restricted-account requirements.
+
+## M14-D local resource and deadline qualification
+
+The verified starting branch was clean `main` at
+`41743b67b25e92c7cbe7232bfdcab3677ef34b7b`, matching local `origin/main`.
+The authorized review branch points to that revision. The qualification
+adds a two-case synthetic CLI workload and a bounded worker descriptor
+test, and strengthens the inherited worker rlimit assertions.
+[Specification and acceptance criteria](docs/M14D_Resource_Pressure_Concurrency_Deadlines.md)
+
+The writer cases used the owner-only ext4 parent
+`/var/tmp/linvest-m14a/m14d.WxHiXG`, with
+`rw,noatime,nodiratime,errors=remount-ro,commit=60`. Scratch was private
+tmpfs at `/tmp/linvest-m14d.CilKLP`. The host ran Kali Rolling 2026.4,
+Linux `7.2.15+kali-amd64`, x86-64, UID 1000, with 4 KiB pages, four
+available logical CPUs and 16,252,232 KiB RAM. The pre-run checks observed
+about 10.3 million KiB available RAM, 171,931,560 KiB free on ext4 and
+7,846,252 KiB on tmpfs. The session cgroup reported `cpu.max=max 100000`
+and `memory.max=max`. Load and cache state were uncontrolled. The test
+host had no external target or real evidence input.
+
+The existing isolated environment was reused with the offline wheel
+`/tmp/linvest-m14b-r1.7P1Y0X/dist/linvest-0.1.0-py3-none-any.whl`,
+SHA-256 `647ed3cb33854f1c950882504d9def3d0218aed330f3bf63b05b118c53399e56`.
+An isolated Python comparison checked the full `linvest/` package file
+sets and matched all 62 archive, installed and checkout members byte
+for byte. `uv --no-cache pip check --python /tmp/linvest-m14c.UdCS5M/py311/bin/python`
+and `uv --no-cache lock --check --offline` passed. All eight fixture
+checksums and `jq -cS .payload analysis.json | cmp - payload.golden.json`
+passed from `tests/fixtures`.
+
+The selector file contains the list in the specification. The two lane
+commands ran sequentially with `PYTHONPATH` unset and these settings.
+
+```sh
+repo=/home/kali/linvest
+scratch=/tmp/linvest-m14d.CilKLP
+export LINVEST_TEST_EXT_PARENT=/var/tmp/linvest-m14a/m14d.WxHiXG
+export TMPDIR="$scratch"
+unset PYTHONPATH
+cd "$repo"
+export LINVEST_M14A_LANE=source
+export LINVEST_M14A_PYTHON="$repo/.venv/bin/python"
+set -- $(cat "$scratch/nodes")
+"$LINVEST_M14A_PYTHON" -m pytest -q -ra -rP --tb=short -p no:cacheprovider --basetemp "$scratch/pytest-source" "$@"
+"$LINVEST_M14A_PYTHON" -m pytest -q -ra -rP --tb=short -p no:cacheprovider --basetemp "$scratch/pytest-source-limit-recheck" 'tests/test_supervision.py::test_peer[limits-resource_limit-False]'
+cd "$scratch"
+export LINVEST_M14A_LANE=wheel
+export LINVEST_M14A_PYTHON=/tmp/linvest-m14c.UdCS5M/py311/bin/python
+set -- $(sed "s|^|$repo/|" "$scratch/nodes")
+"$LINVEST_M14A_PYTHON" -I -m pytest -o pythonpath= -q -ra -rP --tb=short -p no:cacheprovider --basetemp "$scratch/pytest-wheel" "$@"
+```
+
+The source process imported `/home/kali/linvest/src/linvest/__init__.py`
+with CPython 3.14.10 from `.venv/bin/python` (target
+`/usr/bin/python3.14`). Its focused run recorded 162 passes, one failure,
+and zero skips in 155.88 s. The new test peer's rlimit oracle used the
+single-argument form of `min` when both inherited limits were unlimited,
+so the peer failed before the intended allocation refusal. The corrected
+selector passed in 0.49 s. The 163 source cases passed across those two
+invocations.
+
+The wheel process ran CPython 3.11.15 under `-I` from
+`/tmp/linvest-m14c.UdCS5M/py311/bin/python`, resolving to the uv-managed
+interpreter. It imported
+`/tmp/linvest-m14c.UdCS5M/py311/lib/python3.11/site-packages/linvest/__init__.py`.
+The focused wheel lane passed all 163 cases in 163.30 s with zero skips.
+
+| Area | Local evidence |
+| --- | --- |
+| Byte, row, reference, work and descriptor pressure | Exact and one-below fixtures exercised reader charges, derived ledgers, streaming entries and historical work, and the reference logical boundary. AS refusal and real worker `EMFILE` returned `resource_limit`. Injected selector `EMFILE` reaped the worker. Candidate and normalization failures preserved original and prior products. The 99-byte retained-plus-pending dedup boundary stayed distinct from the published copy. |
+| Independent cases and same-case contention | Both concurrent collectors published synced 82-byte logical and physical closures with 34-byte pending peaks and their individually recorded 82/83-byte ceilings. Bundle, capture, investigation, attempt and analysis identities were distinct. The three local artifact labels resolved through their own attempt and capture. Public verification and replay validation passed. Cross-case analysis returned `analysis.binding`. The reused same-case checks rejected a busy transaction, admitted one rename winner and preserved the occupied destination. |
+| Cooperative deadlines and cancellation | The worker checks covered delayed completion, interrupted launch, cancellation during IPC, partial frames, ignored TERM, retained protocol pipes and trusted same-group descendant kill. Near-deadline worker completion survived the separate cleanup allowance when the shared run budget remained. Run expiry rejected with `limit.time` and failed cleanup with `supervisor.unresolved`. Injection on both sides of checkpoint replacement checked which scope claims and bytes survived. Derived expiry rejected before rename or reported the documented post-rename state, including `publication.synced_deadline` after acknowledged sync. |
+| Evidence and publication | The new pressure/cancellation cases returned 3/`limit.logical` and 130/`interrupted`. Explicit recovery added only the expected original per case, with 65 and 31 bytes respectively. The rejected calls added no final name or derived output. Existing bundles and analyses kept their bytes, inode, mode, atime and mtime. Reused report and original publication/recovery checks covered prior output preservation at fault boundaries. |
+| Compatibility | Both legacy replay payloads, nine mixed output pins, all 2,519 evidence reference occurrences and 87 distinct observations were verified. The frozen fixtures, historical tests and pins, production package, dependency declarations and decision register match the starting revision. |
+
+For the reference workload, the measurements begin at the collect call
+after imports and end on its return. Verification, replay and recovery
+are outside the measurements. CPU columns show user/system seconds.
+RSS is in KiB. The largest child high-water is a kernel rusage value
+across already reaped workers. Per-process values in the last column
+are individual sampled maxima (coordinators first) and may come from
+different scans. Aggregate is the maximum per-scan sum of the covered
+processes, with shared pages potentially counted multiple times.
+
+| Lane and workload | Elapsed s | Coordinator CPU | Reaped worker CPU | Coordinator / largest worker high-water | Accepted scans / largest sampled population / scan duration max ms | Aggregate sampled RSS | Individual sampled maxima |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Source sequential 1 | 0.964017 | 0.2120/0.0034 | 0.5782/0.0436 | 66,476 / 35,628 | 88 / 2 / 3.396 | 67,344 | 35,972 / 31,448, 31,440, 31,384 |
+| Source sequential 2 | 1.268451 | 0.2022/0.0190 | 0.6595/0.0462 | 66,604 / 35,472 | 103 / 2 / 5.190 | 67,264 | 35,900 / 31,436, 31,420, 31,396 |
+| Source concurrent 2, overlap 1.398155 s | 1.398959, 1.468972 | 0.2289/0.0135, 0.2169/0.0102 | 0.6688/0.0782, 0.6987/0.0610 | 66,604 / 35,468 and 66,604 / 35,436 | 95 / 4 / 6.419 | 134,528 | 35,888, 35,940 / 31,368, 31,300, 31,388, 31,372, 31,412, 31,356 |
+| Wheel sequential 1 | 0.961680 | 0.1724/0.0121 | 0.5476/0.0789 | 56,376 / 32,552 | 82 / 2 / 2.639 | 61,196 | 32,800 / 28,436, 28,428, 28,416 |
+| Wheel sequential 2 | 1.022654 | 0.1833/0.0096 | 0.5607/0.0708 | 56,376 / 32,472 | 83 / 2 / 3.434 | 61,236 | 32,764 / 28,488, 28,520, 28,268 |
+| Wheel concurrent 2, overlap 1.370657 s | 1.382117, 1.370657 | 0.2394/0.0043, 0.2307/0.0147 | 0.6209/0.0753, 0.6372/0.0579 | 56,376 / 32,472 and 56,376 / 32,324 | 98 / 4 / 8.996 | 122,256 | 32,852, 32,760 / 28,408, 28,444, 28,560, 28,212, 28,336, 28,364 |
+
+The sampler slept 10 ms between scans. Accepted scans checked coordinator
+and direct worker membership under procfs. Scan durations above are the
+largest successful scan per batch, including scans that the overlap filter
+later excluded. Samples can miss short-lived peaks. Synchronous I/O can
+exceed a cooperative deadline.
+
+The sequential streaming cases sent 128 KiB and 4 MiB. The coordinator's
+Python allocation peaks for direct admission were 34,874 and 39,220 bytes
+on source and 51,457 and 58,188 bytes on wheel. For supervised streaming
+they were 61,550 and 61,327 bytes on source and 76,549 and 73,894 bytes on
+wheel. These are `tracemalloc` peaks for the existing test intervals,
+described separately from the sampled tree RSS.
+
+Ruff lint and formatting for the three changed tests, source-only Ruff
+security lint, and `git diff --check` passed. The full diff is qualification
+tests and documentation. The source test-peer oracle was the only failure.
+No production defect or contract ambiguity surfaced in the exercised cases.
+
+M14-A Guardian and disposable Kali VM runs, M14-B OS-enforced isolation
+and restricted-account runs, and M14-C actual exhaustion, quota, device
+fault, VM interruption and physical power-loss tests are still open pending
+approved labs and reviewer availability. Real stalled kernel I/O and
+target-platform resource behavior remain open. The concurrent measurement
+covers two small reference captures. Concurrent derived execution, denser
+workloads and worst-case process-tree peaks remain unqualified.
+M14-E and later are deferred.
+
+Independent review should check the inherited rlimit and descriptor
+oracles, overlap and procfs membership, capture-scoped bindings and
+before/after preservation, cooperative checkpoint ordering, and both
+interpreter origins. Maintainer review is the next action.

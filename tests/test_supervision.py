@@ -77,6 +77,7 @@ def peer(monkeypatch, profile, extra=()):
         ("inspect", None, True),
         ("signal_policy", None, True),
         ("limits", "resource_limit", False),
+        ("descriptors", "resource_limit", False),
         *(
             (p, "malformed_input", False)
             for p in (

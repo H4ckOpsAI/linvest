@@ -1,5 +1,6 @@
 """Disposable protocol peers. Imported only in test subprocesses."""
 
+import errno
 import json
 import os
 import resource
@@ -12,6 +13,14 @@ from linvest import synthetic, worker
 profile, slot, attempt = sys.argv[1:4]
 data = synthetic.STREAMS[slot]
 scope = synthetic.terminal(slot, attempt, None)["scopes"][0]
+ceilings = {
+    resource.RLIMIT_AS: 256 << 20,
+    resource.RLIMIT_CORE: 0,
+    resource.RLIMIT_CPU: 2,
+    resource.RLIMIT_FSIZE: 0,
+    resource.RLIMIT_NOFILE: 32,
+}
+inherited = {key: resource.getrlimit(key) for key in ceilings}
 worker.restrict()
 
 
@@ -29,20 +38,36 @@ hello = {
 }
 if profile == "limits":
     worker.metadata(b"H", hello)
-    for k, ceiling in [
-        (resource.RLIMIT_AS, 256 << 20),
-        (resource.RLIMIT_CORE, 0),
-        (resource.RLIMIT_CPU, 2),
-        (resource.RLIMIT_FSIZE, 0),
-        (resource.RLIMIT_NOFILE, 32),
-    ]:
-        assert 0 <= resource.getrlimit(k)[1] <= ceiling
+    for key, ceiling in ceilings.items():
+        expected = min(
+            [
+                ceiling,
+                *(value for value in inherited[key] if value != resource.RLIM_INFINITY),
+            ]
+        )
+        assert resource.getrlimit(key) == (expected, expected)
     try:
         bytearray(300 << 20)
     except MemoryError:
         worker.frame(b"F", b"")
         sys.exit(1)
     sys.exit(90)
+if profile == "descriptors":
+    worker.metadata(b"H", hello)
+    descriptors = []
+    ceiling, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    try:
+        for _ in range(ceiling + 1):
+            descriptors.append(os.open("/dev/null", os.O_RDONLY))
+    except OSError as error:
+        assert error.errno == errno.EMFILE
+        assert descriptors and descriptors[-1] == ceiling - 1
+        worker.frame(b"F", b"")
+        sys.exit(1)
+    finally:
+        for fd in descriptors:
+            os.close(fd)
+    sys.exit(91)
 if profile == "inspect":
     assert os.getcwd() == "/" and set(os.environ) <= {"LC_CTYPE"}
     dev, inode = map(int, sys.argv[4:])
