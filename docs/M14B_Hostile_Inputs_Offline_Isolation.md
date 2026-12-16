@@ -42,7 +42,7 @@ workflow and its existing public entry points under D01–D11.
 | Untrusted presentation text | Render bounded literal text, escape tested display controls and retain resolvable original bytes. | Existing report presentation assertions rerun with the offline audit hook. Qualification covers generated JSON and Markdown bytes. |
 | Disallowed object or traversal | Selected symlink and FIFO cases exit 3 with `filesystem.link` or `filesystem.file_type`. Kernel cross-mount open returns `EXDEV`. | New CLI checks for symlink/FIFO. Existing hardlink and directory rejection, simulated character/block/socket type and permission denial, and pre-existing mount-boundary regression. |
 | Report interruption before atomic rename | Exit 130 with `interrupted`, no handle and no visible or residual staged product. | New public CLI check after the second file write, plus existing renderer/write/sync fault regressions. |
-| Report interruption after atomic rename | Exit 7, `publication.visible_sync_unconfirmed`, complete private format set and returned handle. Retry has a distinct handle and identical bytes. | New CLI check compares each visible and retried file to the historical pins and checks other case entries. Existing regressions exercise equivalent errors at upstream stages. |
+| Report interruption after atomic rename | Exit 7, `publication.visible_sync_unconfirmed`, complete private format set and returned handle. Retry has a distinct handle and identical bytes. | The CLI check inspects and snapshots the first publication before retry. Both publications match the historical pins. The retry preserves the first publication and prior inputs. Existing regressions exercise equivalent errors at upstream stages. |
 
 Case-command rejections in the matrix return `unconfirmed` without a
 publication handle. The validation of supplied analysis uses its own
@@ -89,10 +89,13 @@ outside this local run. Later M14 stages retain storage and pressure gates.
    policies and the M14-A parameter choices for historical replay.
 2. Enforce the expected outcomes above. A rejected case must retain the same
    member names and prior regular-file bytes, inodes, modes, atime and mtime.
-   The report post-rename fault may add only the complete visible product,
-   followed by the exact retry. Snapshot reads use `O_NOATIME`. Directory
-   timestamps, the metadata of special objects and persistence across host
-   failure are outside these assertions.
+   Immediately after the report post-rename fault, check that the complete
+   private format set is the only addition and that all prior files are
+   preserved. After retry, require only one further complete publication
+   and compare the first publication's file stamps to their pre-retry
+   values. Snapshot reads use `O_NOATIME`. Directory timestamps, the
+   metadata of special objects and persistence across host failure are
+   outside these assertions.
 3. Match both historical replay payloads, all nine mixed output pins and
    the existing immutable reference inventory in both lanes. Preserve the
    frozen corpus, historical expectations, schemas and ceilings. Verify the
@@ -143,3 +146,21 @@ tests/test_detection.py::test_finding_lineage_mutations
 tests/test_detection.py::test_cli_and_publication
 tests/test_report.py::test_invalid_input_and_atomic_publication
 ```
+
+## R1 review corrections
+
+- R1-01 checks format membership, owner-only modes, pinned bytes and case
+  preservation immediately after the injected post-rename interruption.
+  After retry it checks the additional complete publication and compares
+  the earlier file snapshots for bytes, inode, mode, atime and mtime. Exact
+  case membership at both checkpoints detects unintended outputs and
+  staging residue. The initial result remains `visible_sync_unconfirmed`.
+- R1-02 places audit-hook registration, canaries and the end-of-scope
+  event assertion under the fixture's cleanup. Cleanup deactivates the
+  registered callback. Synthetic audit-event probes cover registration
+  and canary failures, assertion failures and normal completion. The
+  measurement remains limited to application-level CPython audit events.
+
+Both focused lanes and their fixture lifecycle probes passed in local
+prequalification. The recorded results include import provenance and the
+remaining qualification gates. [R1 run record](../PROJECT_STATUS.md#m14-b-r1-review-corrections)

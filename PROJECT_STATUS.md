@@ -5,7 +5,8 @@ The maintainer confirmed their fast-forward integration and push. The local
 `origin/main` ref matched the verified M14-B starting revision. M14-A local
 prequalification passed. The disposable Kali VM and Guardian gates remain
 open. M14-B local qualification is authorized on
-`review/m14b-hostile-inputs-offline-isolation`.
+`review/m14b-hostile-inputs-offline-isolation`. The current work addresses
+the two M14-B review findings.
 
 ## Recovery baseline and completed milestones
 
@@ -1220,3 +1221,48 @@ Independent review should confirm fixture provenance, exact-replay and
 diagnostic expectations, preservation before and after publication faults,
 wheel import isolation and the audit hook's limits. The branch is ready
 for maintainer review. The disposable lab run remains an open gate.
+
+### M14-B-R1 review corrections
+
+R1 started from clean `review/m14b-hostile-inputs-offline-isolation` at
+`406f395229def7af961547a86c8b6bedc2271ee2`, matching its local tracking ref.
+`main` was at `ed59c3d`. The changes are limited to qualification assertions
+and documentation. [M14-B specification](docs/M14B_Hostile_Inputs_Offline_Isolation.md#r1-review-corrections)
+
+| Finding | Correction and local evidence |
+| --- | --- |
+| R1-01 | The post-rename test independently inspects the visible report before retry. It checks the complete 0700/0600 format set, exact pinned bytes, unchanged prior regular-file snapshots and exact case membership. The retry adds only a distinct complete publication and preserves the first publication's bytes, inode, mode, atime and mtime. The initial CLI result still reports `publication.visible_sync_unconfirmed`. |
+| R1-02 | The audit fixture deactivates a registered callback through `finally`, covering registration, canaries, the guarded tests and the final event assertion. An isolated baseline probe reproduced continued denial after setup failed. Corrected lifecycle probes exercise registration and canary failures, body and audit-count assertion failures, and normal completion by issuing only synthetic audit events. |
+
+The same 30 documented pytest selectors ran sequentially on Kali Rolling
+2026.4 x86-64, kernel `7.2.15+kali-amd64`, UID 1000, with private ext4
+writer cases and tmpfs reader cases. The earlier `/tmp` wheel environment
+was unavailable. The R1 wheel was built offline from the baseline's
+archived package sources and installed without dependency resolution into
+a private copy of the existing CPython 3.11.15 compatibility environment.
+Its SHA-256 was
+`647ed3cb33854f1c950882504d9def3d0218aed330f3bf63b05b118c53399e56`.
+All 62 package members matched checkout, wheel and installed bytes. Ruff
+lint, formatting and source security checks, offline lock and wheel
+dependency checks, eight historical fixture checksums and the independent
+canonical legacy payload comparison passed.
+
+| Lane | Interpreter and verified import origin | Focused result |
+| --- | --- | --- |
+| Source | CPython 3.14.10, `/home/kali/linvest/.venv/bin/python` resolving to `/usr/bin/python3.14`. Linvest loaded from `/home/kali/linvest/src/linvest/__init__.py`. | 138 passed in 97.03 s, zero skips |
+| Installed wheel | CPython 3.11.15, `/tmp/linvest-m14b-r1.7P1Y0X/py311/bin/python` resolving to the uv-managed interpreter. Linvest loaded from `/tmp/linvest-m14b-r1.7P1Y0X/py311/lib/python3.11/site-packages/linvest/__init__.py` under `-I` with pytest `pythonpath` empty, `PYTHONPATH` unset and an external working directory. | 138 passed in 107.77 s, zero skips |
+
+Both lanes matched the nine historical output pins, both legacy replay
+payloads and all 2,519 raw reference occurrences. Both recorded zero audited
+network or process events in the qualification tests after the canaries.
+The separate fixture lifecycle probe passed on both runtimes.
+
+The disposable Kali VM and Guardian gates for M14-A remain open. M14-B's
+independently enforced OS isolation and restricted-account gates still
+require an approved disposable lab. The corrected report assertions cover
+the local injected rename interruption and retry. They establish visibility
+and file preservation at the tested checkpoints. Crash durability remains
+outside that evidence. The audit hook observes covered CPython events after
+installation. Native calls and pre-installation activity remain outside its
+coverage. Independent review should verify the before-retry checkpoint and
+audit failure cleanup before disposition of both findings.

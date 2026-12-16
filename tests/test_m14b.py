@@ -2,6 +2,7 @@
 
 import json
 import os
+import stat
 import sys
 
 import pytest
@@ -55,15 +56,14 @@ def audit_offline():
             attempts.append(event)
             raise AssertionError(event)
 
-    sys.addaudithook(deny)
-    # Check that the hook was installed and denies both event families without
-    # opening a socket or launching a process.
-    for event in ("socket.__new__", "os.exec"):
-        with pytest.raises(AssertionError, match=event):
-            sys.audit(event)
-    assert attempts == ["socket.__new__", "os.exec"]
-    attempts.clear()
     try:
+        sys.addaudithook(deny)
+        # Check denial without opening a socket or launching a process.
+        for event in ("socket.__new__", "os.exec"):
+            with pytest.raises(AssertionError, match=event):
+                sys.audit(event)
+        assert attempts == ["socket.__new__", "os.exec"]
+        attempts.clear()
         yield
         assert attempts == []
         print("M14-B offline audit: zero network or process events")
@@ -283,26 +283,35 @@ def test_mixed_admission_and_publication(
             status=7,
             disposition="visible_sync_unconfirmed",
         )
+
+    expected_report = {
+        "report.json": outputs["report-1.0-json"],
+        "report.md": outputs["report-1.0-markdown"],
+    }
+
+    def check_report(path, files):
+        directory_mode = path.lstat().st_mode
+        assert stat.S_ISDIR(directory_mode) and stat.S_IMODE(directory_mode) == 0o700
+        members = {path / name for name in expected_report}
+        assert set(path.iterdir()) == members
+        for member in members:
+            data, _, mode, _, _ = files[member]
+            assert stat.S_ISREG(member.lstat().st_mode)
+            assert stat.S_IMODE(mode) == 0o600
+            assert data == expected_report[member.name]
+        return {path, *members}
+
     visible_path = analyses / visible["analysis_id"]
+    visible_files, visible_members = case_state(workspace)
+    published_members = check_report(visible_path, visible_files)
+    before_files, before_members = before
+    assert visible_members == before_members | published_members
+    assert {path: visible_files[path] for path in before_files} == before_files
+
     retry = command(*report)
     retry_path = analyses / retry["analysis_id"]
     assert visible_path != retry_path
-    for path in (visible_path, retry_path):
-        assert path.stat().st_mode & 0o777 == 0o700
-        assert {member.name for member in path.iterdir()} == {
-            "report.json",
-            "report.md",
-        }
-        assert all(member.stat().st_mode & 0o777 == 0o600 for member in path.iterdir())
-        assert {file.name: stamp[0] for file, stamp in stamps(path).items()} == {
-            "report.json": outputs["report-1.0-json"],
-            "report.md": outputs["report-1.0-markdown"],
-        }
-    current = case_state(workspace)
-    assert {key: current[0][key] for key in before[0]} == before[0]
-    assert current[1] - before[1] == {
-        member
-        for path in (visible_path, retry_path)
-        for member in (path, *path.iterdir())
-    }
-    assert before[1] <= current[1]
+    retry_files, retry_members = case_state(workspace)
+    check_report(visible_path, retry_files)
+    assert retry_members == visible_members | check_report(retry_path, retry_files)
+    assert {path: retry_files[path] for path in visible_files} == visible_files
