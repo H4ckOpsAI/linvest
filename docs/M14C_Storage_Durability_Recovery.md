@@ -165,3 +165,25 @@ continuously running kernel, and sync results give no observation of
 post-power-loss media. The separate M14-A Guardian/VM and M14-B
 OS-enforced isolation/restricted-account gates stay in
 [project status](../PROJECT_STATUS.md).
+
+## R1 review corrections
+
+The checkpoint-2 abrupt-exit regression asserts exactly four unique
+coverage rows for the installed `fixture-stream` 1.0 plan. The `generated`
+slot has a failed attempt with partial `primary` coverage and unknown
+`secondary` coverage. Both scopes of the planned `restricted` slot
+have unknown coverage with null attempt ID and status. All four rows
+carry `interrupted`. The expected inventory uses literal slot and scope
+IDs, with the committed attempt ID bound to both attempted rows.
+
+Before and after repeat recovery, the test checks for exactly one bundle
+and exactly the expected manifest, raw directories and committed object.
+No-atime snapshots compare both regular files' bytes, inode, mode, atime
+and mtime. Repeat recovery must return `existing_synced` with the same
+bundle ID and digest and preserve the bundle directory inode.
+
+The R1 selection is `tests/test_acquisition.py::test_general_checkpoint_after_process_death`
+and the three cases in `tests/test_m14c.py`. Use the same lane and import
+checks as above. Both lanes passed all four cases. The earlier 66-case
+selection and supplemental CLI run remain historical evidence.
+[R1 run record](../PROJECT_STATUS.md#m14-c-r1-review-corrections)

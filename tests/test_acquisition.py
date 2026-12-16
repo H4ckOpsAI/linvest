@@ -2,6 +2,7 @@ import errno
 import hashlib
 import json
 import os
+import stat
 import sys
 import time
 import tracemalloc
@@ -448,17 +449,55 @@ with transaction(fd,sys.argv[2],create=True,profile=GENERATED) as tx:
         ("primary", "partial", [{"source": "primary", "member": 0}]),
         ("secondary", "unknown", []),
     ]
-    assert all(
-        s["attempt_id"] is None and s["coverage"] == "unknown"
-        for s in verified["coverage"]
-        if s["slot_id"] != attempt["slot_id"]
-    )
+    coverage = {
+        (row["slot_id"], row["scope_id"]): (
+            row["attempt_id"],
+            row["attempt_status"],
+            row["coverage"],
+            row["reasons"],
+        )
+        for row in verified["coverage"]
+    }
+    assert len(coverage) == len(verified["coverage"])
+    aid = attempt["attempt_id"]
+    assert coverage == {
+        ("generated", "primary"): (aid, "failed", "partial", ["interrupted"]),
+        ("generated", "secondary"): (aid, "failed", "unknown", ["interrupted"]),
+        ("restricted", "primary"): (None, None, "unknown", ["interrupted"]),
+        ("restricted", "secondary"): (None, None, "unknown", ["interrupted"]),
+    }
+
+    blobs = root / "raw/sha256"
+    object_file = blobs / key
+
+    def publication_snapshot():
+        assert set(root.parent.iterdir()) == {root}
+        assert set(root.rglob("*")) == {manifest_file, blobs.parent, blobs, object_file}
+        files = {}
+        for path in (manifest_file, object_file):
+            with os.fdopen(
+                os.open(path, os.O_RDONLY | os.O_NOATIME | os.O_NOFOLLOW), "rb"
+            ) as file:
+                info = os.fstat(file.fileno())
+                assert stat.S_ISREG(info.st_mode)
+                files[path] = (
+                    file.read(),
+                    info.st_ino,
+                    info.st_mode,
+                    info.st_atime_ns,
+                    info.st_mtime_ns,
+                )
+        return files
+
+    published = publication_snapshot()
+    assert published[manifest_file][0] == contents
+    assert published[object_file][0] == data
     inode = root.stat().st_ino
     repeated = invoke(*recover)
     assert repeated["disposition"] == "existing_synced"
-    assert repeated["manifest_sha256"] == digest
-    assert list(root.parent.iterdir()) == [root]
-    assert root.stat().st_ino == inode and manifest_file.read_bytes() == contents
+    assert repeated["bundle_id"] == root.name and repeated["manifest_sha256"] == digest
+    assert root.stat().st_ino == inode
+    assert publication_snapshot() == published
 
 
 def test_deadline_during_object_install(workspace, monkeypatch):

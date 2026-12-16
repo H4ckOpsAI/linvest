@@ -1353,3 +1353,43 @@ original publication boundaries, the checkpoint-2 byte and coverage oracle,
 the provenance of the historical and installed inputs, and the limits of the
 local sync evidence. Maintainer disposition and approved lab qualification
 are the next actions. M14-D through M14-F remain deferred.
+
+### M14-C-R1 review corrections
+
+R1 started from a clean index and working tree on
+`review/m14c-storage-durability-recovery` at
+`ab85191e755b1fdbe15142e8aca3e66781b75210`, matching its local upstream.
+`main` was at `bee3049`.
+
+- R1-01 asserts exactly four unique coverage rows for the generated fixture,
+  including both unattempted dependent scopes. The committed bytes,
+  acquisition identity and incomplete recovery assertions still pass.
+- R1-02 snapshots the manifest and committed raw file with no-atime reads
+  before and after repeat recovery. Their bytes, inode, mode, atime and
+  mtime match. Only the expected bundle and members are present, and the
+  bundle directory inode, ID and digest are preserved.
+
+The [R1 selection](docs/M14C_Storage_Durability_Recovery.md#r1-review-corrections)
+ran sequentially as UID 1000 on the established private ext4 parent
+`/var/tmp/linvest-m14a/m14c.mAGD2x`. The mount reported
+`rw,noatime,nodiratime,errors=remount-ro,commit=60`. Both lanes used
+`-q -ra -rP --tb=short -p no:cacheprovider`, separate `--basetemp`
+directories under `/tmp/linvest-m14c-r1.93xTJy` and the existing M14-A
+provenance variables. Source ran `python -m pytest` from the checkout.
+Wheel ran `python -I -m pytest -o pythonpath=` from the private scratch
+directory with absolute selectors and `PYTHONPATH` unset.
+
+| Lane | Verified pytest import | Result |
+| --- | --- | --- |
+| CPython 3.14.10 source, `.venv/bin/python` | `/home/kali/linvest/src/linvest/__init__.py` | 4 passed in 4.07 s, zero skips |
+| CPython 3.11.15 wheel, `/tmp/linvest-m14c.UdCS5M/py311/bin/python` | `/tmp/linvest-m14c.UdCS5M/py311/lib/python3.11/site-packages/linvest/__init__.py` | 4 passed in 3.36 s, zero skips |
+
+R1 reused the prior wheel and isolated environment. All 62 package
+members matched the wheel, installation and checkout. Ruff lint and
+format checks and `git diff --check` passed. The original 66-plus-1
+results remain historical run evidence.
+
+The corrections are ready for maintainer review. Real storage exhaustion,
+enforced quotas, device faults, VM interruption and physical power loss
+remain open formal gates, along with the M14-A Guardian and VM and M14-B
+OS-isolation and restricted-account requirements.
